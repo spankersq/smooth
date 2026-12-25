@@ -118,6 +118,8 @@ pub struct Spot {
     pub drag: Option<String>,
     /// Something of the stash that can be dragged into other programs.
     pub take: Option<u64>,
+    /// A tray icon key that can be dragged down from Quick Settings to pin onto the bar.
+    pub tray_drag: Option<String>,
     /// The sprite that gives way when this is pressed.
     pub pic: Option<String>,
 }
@@ -234,6 +236,7 @@ impl<'a, 'p> Ui<'a, 'p> {
             tip: None,
             drag: None,
             take: None,
+            tray_drag: None,
             pic: None,
         });
         self.out.spots.last_mut().unwrap()

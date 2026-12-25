@@ -17,7 +17,7 @@ use windows::Win32::UI::WindowsAndMessaging::*;
 pub struct Icon {
     pub hwnd: isize,
     pub uid: u32,
-    guid: u128,
+    pub guid: u128,
     pub tip: String,
     pub image: Option<std::sync::Arc<Pixels>>,
     pub hidden: bool,

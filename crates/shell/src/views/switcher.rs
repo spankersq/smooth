@@ -4,22 +4,17 @@ use crate::ui::*;
 use smooth_core::i18n::tr;
 use smooth_core::rect;
 
-const PAD: f32 = 16.0;
-const HEAD: f32 = 32.0;
+const PAD: f32 = 12.0;
+const HEAD: f32 = 26.0;
 
 /// Columns and tile size for `n` windows on this screen.
 fn grid(n: usize, ctx: Ctx) -> (usize, f32, f32) {
     let n = n.max(1);
-    let room = (ctx.w * 0.86 - 2.0 * PAD, ctx.h * 0.74 - 2.0 * PAD);
-    let tile = |cols: usize| (room.0 / cols as f32).min(330.0).min((room.1 / n.div_ceil(cols) as f32 - HEAD) * 1.6);
-    // As big as possible while everything fits. Several ways to do that: rather wide than tall, and full rows.
-    let most = (1..=n.min(9)).map(tile).fold(0.0, f32::max);
-    let shape = |cols: usize| {
-        let rows = n.div_ceil(cols);
-        let wide = cols as f32 * most / (rows as f32 * (most / 1.6 + HEAD));
-        (wide / 2.2).ln().abs() + 0.3 * (cols * rows - n) as f32
-    };
-    let cols = (1..=n.min(9)).filter(|c| tile(*c) > most - 0.5).min_by(|a, b| shape(*a).total_cmp(&shape(*b))).unwrap_or(1);
+    let room = (ctx.w * 0.88 - 2.0 * PAD, ctx.h * 0.74 - 2.0 * PAD);
+    let tile = |cols: usize| (room.0 / cols as f32).min(242.0).min((room.1 / n.div_ceil(cols) as f32 - HEAD) * 1.6);
+    // Fit as many compact tiles per row as the screen allows (up to 6 at full size on 1080p), balanced across rows.
+    let most = (1..=n.min(12)).map(tile).fold(0.0, f32::max);
+    let cols = (1..=n.min(12)).filter(|c| tile(*c) > most - 0.5).min_by_key(|c| (n.div_ceil(*c), *c)).unwrap_or(1);
     (cols, most, most / 1.6 + HEAD)
 }
 
@@ -55,20 +50,20 @@ pub fn draw(ui: &mut Ui) {
         if on {
             ui.out.ring = Some((r, 16.0));
         }
-        let s = ui.spot(r, &win.title, 16.0, Act::Window(*hwnd));
+        let s = ui.spot(r, &win.title, 14.0, Act::Window(*hwnd));
         s.role = Role::Radio(on);
         s.glow = None;
-        let mut t = rect(r.x + 10.0, r.y + 5.0, r.w - 14.0, 22.0);
-        ui.picture(&IconRef::App(id.clone()), t.cut_left(18.0).center(17.0, 17.0));
-        t.cut_left(7.0);
+        let mut t = rect(r.x + 8.0, r.y + 3.0, r.w - 12.0, 20.0);
+        ui.picture(&IconRef::App(id.clone()), t.cut_left(16.0).center(15.0, 15.0));
+        t.cut_left(6.0);
         if i < 9 {
-            ui.center(&(i + 1).to_string(), t.cut_right(18.0), 11.0, 600, c.faint);
+            ui.center(&(i + 1).to_string(), t.cut_right(16.0), 10.5, 600, c.faint);
         }
-        ui.text(&win.title, t, 12.0, if on { 600 } else { 400 }, if on { c.text } else { c.dim });
-        let shot = rect(r.x + 7.0, r.y + 30.0, r.w - 14.0, r.h - 37.0);
-        ui.p.fill(shot, 11.0, c.card);
+        ui.text(&win.title, t, 11.5, if on { 600 } else { 400 }, if on { c.text } else { c.dim });
+        let shot = rect(r.x + 6.0, r.y + 24.0, r.w - 12.0, r.h - 30.0);
+        ui.p.fill(shot, 10.0, c.card);
         if win.minimized {
-            ui.picture(&IconRef::App(id), shot.center(48.0, 48.0));
+            ui.picture(&IconRef::App(id), shot.center(36.0, 36.0));
         } else {
             ui.out.thumbs.push((*hwnd, shot));
         }
@@ -94,7 +89,7 @@ mod tests {
     fn wide_rather_than_tall() {
         let ctx = Ctx { apps: 10, monitor: 1, w: 1920.0, h: 1080.0 };
         let cols = |n| grid(n, ctx).0;
-        assert_eq!((cols(1), cols(2), cols(3), cols(4)), (1, 2, 3, 2));
-        assert_eq!((cols(5), cols(6), cols(7), cols(8), cols(9)), (3, 3, 4, 4, 3));
+        assert_eq!((cols(1), cols(2), cols(3), cols(4)), (1, 2, 3, 4));
+        assert_eq!((cols(5), cols(6), cols(7), cols(8), cols(12), cols(14)), (5, 6, 4, 4, 6, 5));
     }
 }

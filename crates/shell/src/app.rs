@@ -1730,12 +1730,22 @@ impl App {
             tray::Event::Icons(v) => {
                 let mut icons = self.st.icons.borrow_mut();
                 icons.retain(|k, _| !k.starts_with("tray:"));
+                let mut keys = Vec::with_capacity(v.len());
                 for (i, t) in v.iter().enumerate() {
                     let b = t.image.as_ref().map(|p| Bitmap::new(p.w, p.h, p.bgra.clone()));
                     icons.insert(format!("tray:{i}"), b);
+                    let key = if t.guid != 0 {
+                        format!("guid:{:032x}", t.guid)
+                    } else if let Some(path) = util::process_path(tray::owner_pid(t)) {
+                        format!("exe:{}:{}", path.to_lowercase(), t.uid)
+                    } else {
+                        format!("uid:{}:{}", t.uid, t.tip)
+                    };
+                    keys.push(key);
                 }
                 drop(icons);
                 self.st.tray = v;
+                self.st.tray_keys = keys;
                 self.dirty |= topic::TRAY;
             }
             tray::Event::Balloon { hwnd, title, body } => {

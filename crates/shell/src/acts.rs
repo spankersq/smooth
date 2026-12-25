@@ -319,6 +319,13 @@ impl App {
                 self.tray_icon(i, at, if again { tray::Click::Double } else { tray::Click::Left });
             }
             Act::TrayMenu(i) => self.tray_icon(i, at, tray::Click::Right),
+            Act::TrayPin(key) => self.set(|c| {
+                if let Some(pos) = c.bar.pinned_tray.iter().position(|k| k == &key) {
+                    c.bar.pinned_tray.remove(pos);
+                } else {
+                    c.bar.pinned_tray.push(key);
+                }
+            }),
 
             Act::Wallpaper(p) => util::thread("set wallpaper", move || {
                 wallpaper::set(&p);

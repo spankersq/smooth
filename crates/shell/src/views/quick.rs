@@ -195,10 +195,18 @@ fn main(ui: &mut Ui, mut a: Rect) {
                 let t = &st.tray[*i];
                 let q = r.center(38.0, 38.0);
                 let tip = if t.tip.is_empty() { tr("App in the background").to_string() } else { t.tip.replace(['\r', '\n'], " ") };
+                let pinned = st.tray_pinned(*i);
+                if pinned {
+                    ui.p.fill(q, 11.0, c.accent.alpha(0.18));
+                }
                 let s = ui.spot(q, &tip, 11.0, Act::Tray(*i));
                 s.alt = Act::TrayMenu(*i);
                 s.tip = Some(tip);
+                s.tray_drag = st.tray_key(*i).map(str::to_string);
                 ui.picture(&IconRef::File(format!("tray:{i}")), q.center(16.0, 16.0));
+                if pinned {
+                    ui.p.fill(rect(q.cx() - 4.0, q.bottom() - 4.0, 8.0, 2.5), 1.25, c.accent);
+                }
             }
         }
         a.cut_top(8.0);

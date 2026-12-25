@@ -108,7 +108,20 @@ fn items(st: &State, m: &Menu) -> Vec<Option<Item>> {
             i(g::RESTART, tr("Restart"), Act::Session(Session::Restart)),
             i(g::POWER, tr("Shut down"), Act::Session(Session::ShutDown)),
         ],
-        Menu::Tray(pid) => vec![bad(g::STOP, tr("End task"), Act::EndProcess(*pid))],
+        Menu::Tray(pid, key) => {
+            let mut v = vec![];
+            if let Some(k) = key {
+                let pinned = st.cfg.bar.pinned_tray.contains(k);
+                v.push(if pinned { i(g::UNPIN, tr("Unpin from the bar"), Act::TrayPin(k.clone())) } else { i(g::PIN, tr("Pin to the bar"), Act::TrayPin(k.clone())) });
+            }
+            if !smooth_platform::wins::is_shell(*pid) {
+                if !v.is_empty() {
+                    v.push(None);
+                }
+                v.push(bad(g::STOP, tr("End task"), Act::EndProcess(*pid)));
+            }
+            v
+        }
         Menu::Stash(id) => {
             let Some(x) = st.stash.items.iter().find(|i| i.id == *id) else { return vec![] };
             let mut v = vec![

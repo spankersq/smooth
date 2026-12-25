@@ -40,22 +40,30 @@ pub enum Backdrop {
 pub struct GlassStyle {
     pub backdrop: Backdrop,
     pub shadow: CompositionNineGridBrush,
+    pub shadow_panel: CompositionNineGridBrush,
     pub shadow_reach: f32,
+    pub frost_blur: f32,
+}
+
+fn shadow_brush(gfx: &Rc<Gfx>, reach: f32, corner: f32, strength: f32) -> Result<CompositionNineGridBrush> {
+    let inset = reach + corner;
+    let n = (inset * 2.0) as u32 + 2;
+    let px = shadow_pixels(n, reach, corner, strength);
+    let layer = gfx.layer()?;
+    layer.paint(n as f32, n as f32, 1.0, |p| p.raw(n, n, &px))?;
+    layer.stretch()?;
+    let nine = gfx.compositor.CreateNineGridBrush()?;
+    nine.SetInsets(inset)?;
+    nine.SetSource(layer.brush())?;
+    Ok(nine)
 }
 
 impl GlassStyle {
     pub fn new(gfx: &Rc<Gfx>, backdrop: Backdrop, scale: f32, strength: f32) -> Result<GlassStyle> {
-        let (reach, corner) = ((34.0 * scale).round(), (22.0 * scale).round());
-        let inset = reach + corner;
-        let n = (inset * 2.0) as u32 + 2;
-        let px = shadow_pixels(n, reach, corner, strength);
-        let layer = gfx.layer()?;
-        layer.paint(n as f32, n as f32, 1.0, |p| p.raw(n, n, &px))?;
-        layer.stretch()?;
-        let nine = gfx.compositor.CreateNineGridBrush()?;
-        nine.SetInsets(inset)?;
-        nine.SetSource(layer.brush())?;
-        Ok(GlassStyle { backdrop, shadow: nine, shadow_reach: reach })
+        let reach = (10.0 * scale).round();
+        let shadow = shadow_brush(gfx, reach, (21.0 * scale).round(), strength)?;
+        let shadow_panel = shadow_brush(gfx, reach, (28.0 * scale).round(), strength)?;
+        Ok(GlassStyle { backdrop, shadow, shadow_panel, shadow_reach: reach, frost_blur: 20.0 * scale })
     }
 }
 
@@ -68,9 +76,9 @@ fn shadow_pixels(n: u32, reach: f32, corner: f32, strength: f32) -> Vec<u8> {
             let (px, py) = ((x as f32 + 0.5 - half).abs(), (y as f32 + 0.5 - half).abs());
             let (qx, qy) = (px - edge + corner, py - edge + corner);
             let d = qx.max(0.0).hypot(qy.max(0.0)) + qx.max(qy).min(0.0) - corner;
-            // A wide soft fall-off plus a tight contact shadow.
-            let soft = (1.0 - (d / reach + 0.12).clamp(0.0, 1.0)).powi(3) * 0.62;
-            let tight = (1.0 - (d / (reach * 0.22)).clamp(0.0, 1.0)).powi(2) * 0.30;
+            // A soft fall-off plus a subtle contact shadow.
+            let soft = (1.0 - (d / reach + 0.12).clamp(0.0, 1.0)).powi(3) * 0.34;
+            let tight = (1.0 - (d / (reach * 0.28)).clamp(0.0, 1.0)).powi(2) * 0.18;
             let a = ((soft + tight) * strength).clamp(0.0, 1.0);
             out.extend_from_slice(&[0, 0, 0, (a * 255.0).round() as u8]);
         }
@@ -223,7 +231,7 @@ impl Glass {
             let live = matches!(s.backdrop, Backdrop::Live);
             if live {
                 let src = CompositionEffectSourceParameter::Create(h!("below"))?;
-                let brush = c.CreateEffectFactory(&Effect::blur(src.cast::<IGraphicsEffectSource>()?, s.shadow_reach * 0.6))?.CreateBrush()?;
+                let brush = c.CreateEffectFactory(&Effect::blur(src.cast::<IGraphicsEffectSource>()?, s.frost_blur))?.CreateBrush()?;
                 brush.SetSourceParameter(h!("below"), &c.CreateBackdropBrush()?)?;
                 f.SetBrush(&brush)?;
             }
@@ -258,6 +266,10 @@ impl Glass {
         let r = s.shadow_reach;
         self.shadow.StartAnimation(h!("Offset"), &expr(&HSTRING::from(format!("Vector3(g.px - g.w * g.ax - {r}, g.py - g.h * g.ay - {r} + {}, 0)", (r * 0.18).round())))?)?;
         self.shadow.StartAnimation(h!("Size"), &expr(&HSTRING::from(format!("Vector2(g.w + {}, g.h + {})", r * 2.0, r * 2.0)))?)
+    }
+    /// Pick the shadow curve matching large panels (`r = 28`) vs pills and islands (`r <= 20`).
+    pub fn set_shadow_curve(&self, s: &GlassStyle, panel: bool) -> Result<()> {
+        self.shadow.SetBrush(if panel { &s.shadow_panel } else { &s.shadow })
     }
 
     pub fn resize_overlay(&self, w: f32, h: f32) -> Result<()> {
@@ -488,7 +500,29 @@ pub fn scale(v: &impl Interface, from: Option<f32>, to: f32, on: Option<Spring>,
     SIDES.iter().try_for_each(|n| go(v, n, from, to, on, after))
 }
 
+/// Fade out with an ease-in curve so sliding elements stay visible while moving away.
+pub fn fade_out(v: &impl Interface, time: Duration, delay: Duration) -> Result<()> {
+    let v: Visual = v.cast()?;
+    if time.is_zero() {
+        v.SetOpacity(0.0)?;
+        return put(&v, h!("Opacity"), 0.0);
+    }
+    let c = v.Compositor()?;
+    let a = c.CreateScalarKeyFrameAnimation()?;
+    a.InsertKeyFrameWithEasingFunction(1.0, 0.0, &ease_in(&c)?)?;
+    a.SetDuration(span(time))?;
+    if !delay.is_zero() {
+        a.SetDelayTime(span(delay))?;
+        a.SetDelayBehavior(AnimationDelayBehavior::SetInitialValueBeforeDelay)?;
+    }
+    v.StartAnimation(h!("Opacity"), &a)
+}
+
 /// Quick start, long soft landing.
 pub fn ease(c: &Compositor) -> Result<CubicBezierEasingFunction> {
     c.CreateCubicBezierEasingFunction(Vector2 { X: 0.16, Y: 1.0 }, Vector2 { X: 0.3, Y: 1.0 })
+}
+/// Holds visibility at the start, then drops cleanly away.
+pub fn ease_in(c: &Compositor) -> Result<CubicBezierEasingFunction> {
+    c.CreateCubicBezierEasingFunction(Vector2 { X: 0.5, Y: 0.0 }, Vector2 { X: 0.9, Y: 0.6 })
 }

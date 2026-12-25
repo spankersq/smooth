@@ -169,6 +169,8 @@ pub struct Bar {
     pub labels: bool,
     /// App ids. `None` until the first change: then the taskbar's own pins are used.
     pub pins: Option<Vec<String>>,
+    /// Stable keys of background tray icons pinned onto the Status island.
+    pub pinned_tray: Vec<String>,
     pub hidden_apps: Vec<String>,
     pub icons: BTreeMap<String, String>,
     pub start_pins: Option<Vec<String>>,
@@ -292,6 +294,7 @@ impl Default for Bar {
             magnify: true,
             labels: true,
             pins: None,
+            pinned_tray: vec![],
             hidden_apps: vec![],
             icons: BTreeMap::new(),
             start_pins: None,

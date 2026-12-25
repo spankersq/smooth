@@ -67,7 +67,7 @@ pub enum Menu {
     Power,
     Stash(u64),
     /// A program that may have nothing but its icon in the notification area.
-    Tray(u32),
+    Tray(u32, Option<String>),
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -202,6 +202,7 @@ pub enum Act {
     Plan(u128),
     Tray(usize),
     TrayMenu(usize),
+    TrayPin(String),
     Wallpaper(String),
     ScreenDay(i64),
     Url(String),
@@ -379,6 +380,8 @@ pub struct State {
     pub shot: Option<Shot>,
     pub volume_until: Option<Instant>,
     pub tray: Vec<os::tray::Icon>,
+    /// Stable keys parallel to `tray`, used to persist pinned tray icons across restarts.
+    pub tray_keys: Vec<String>,
 
     pub weather: Option<Weather>,
     pub towns: Vec<Town>,
@@ -461,6 +464,7 @@ impl State {
             shot: None,
             volume_until: None,
             tray: vec![],
+            tray_keys: vec![],
             weather: None,
             towns: vec![],
             events: vec![],
@@ -610,6 +614,12 @@ impl State {
     }
     pub fn unread(&self) -> usize {
         self.notes.len()
+    }
+    pub fn tray_key(&self, i: usize) -> Option<&str> {
+        self.tray_keys.get(i).map(String::as_str)
+    }
+    pub fn tray_pinned(&self, i: usize) -> bool {
+        self.tray_key(i).is_some_and(|k| self.cfg.bar.pinned_tray.iter().any(|p| p == k))
     }
 }
 

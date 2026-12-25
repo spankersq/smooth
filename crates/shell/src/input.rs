@@ -32,12 +32,15 @@ pub enum Grab {
         y: f32,
         drag: Option<String>,
         take: Option<u64>,
+        tray_drag: Option<String>,
     },
     /// The slider and its box, and whether it is one of the thick ones.
     Slide(Slide, Rect, bool),
     Text(Field, Slot),
     /// An app being moved along the bar.
     App(String, isize),
+    /// A tray icon being dragged out of Quick Settings to pin onto the Status island.
+    Tray(String, f32),
     Island(Island),
     /// A window hanging on the pointer by its picture.
     Window,
@@ -120,6 +123,13 @@ impl App {
                     self.take_out(id, scale);
                 }
             }
+            Grab::Press { slot, place, x: px, y: py, tray_drag: Some(key), button: Button::Left, .. } if (x - px).hypot(y - py) > APP_DRAG => {
+                let (key, place, py) = (key.clone(), *place, *py);
+                let slot = *slot;
+                self.hide_tip();
+                self.feel(n, slot, place, None);
+                self.grab = Grab::Tray(key, py);
+            }
             Grab::Press { slot, place, x: px, y: py, drag, button, .. } => {
                 let far = (x - px).hypot(y - py);
                 if *button != Button::Left {
@@ -167,6 +177,7 @@ impl App {
                 self.place_caret(n, slot, f, x, true);
             }
             Grab::App(..) => self.drag_app(n, x),
+            Grab::Tray(..) => {}
             Grab::Island(i) => {
                 let i = *i;
                 self.drag_island(n, i, x);
@@ -269,7 +280,7 @@ impl App {
         self.hide_tip();
         // Whoever has just called the bar is still looking for something, not pointing at it.
         let calling = self.revealed.is_some() && self.screens.iter().any(|s| self.at_edge(s));
-        let rest = if calling { 1000 } else { 450 };
+        let rest = if calling { 420 } else { 220 };
         let windows = match &spot {
             Some((Act::App(id), _)) if matches!(hit, Some((_, Slot::Bar(_), _))) => self.st.tasks.iter().find(|t| t.id == *id).filter(|t| !t.windows.is_empty()).map(|t| t.id.clone()),
             _ => None,
@@ -384,7 +395,7 @@ impl App {
                     self.squeeze(n, slot, true);
                 }
                 self.feel(n, slot, place, Some((x, y)));
-                Grab::Press { win: h, slot, place, label: spot.label.clone(), button, x, y, drag: spot.drag.clone(), take: spot.take }
+                Grab::Press { win: h, slot, place, label: spot.label.clone(), button, x, y, drag: spot.drag.clone(), take: spot.take, tray_drag: spot.tray_drag.clone() }
             }
         };
     }
@@ -442,10 +453,15 @@ impl App {
                         }
                         let act = match (&spot.alt, slot) {
                             (Act::None, _) if self.is_island(n, slot) => Act::Open(What::Menu(Menu::Bar)),
-                            (Act::TrayMenu(i), _) if win::held(VK_SHIFT) => match self.st.tray.get(*i).map(smooth_platform::tray::owner_pid) {
-                                Some(p) if !smooth_platform::wins::is_shell(p) => Act::Open(What::Menu(Menu::Tray(p))),
-                                _ => spot.alt,
-                            },
+                            (Act::TrayMenu(i), _) if win::held(VK_SHIFT) => {
+                                let pid = self.st.tray.get(*i).map(smooth_platform::tray::owner_pid).unwrap_or(0);
+                                let key = self.st.tray_key(*i).map(str::to_string);
+                                if key.is_some() || !smooth_platform::wins::is_shell(pid) {
+                                    Act::Open(What::Menu(Menu::Tray(pid, key)))
+                                } else {
+                                    spot.alt
+                                }
+                            }
                             _ => spot.alt,
                         };
                         self.act(act, at);
@@ -463,6 +479,15 @@ impl App {
             }
             Grab::Slide(s, ..) => self.slide_end(&s),
             Grab::App(id, _) => self.drop_app(n, &id),
+            Grab::Tray(key, start_y) => {
+                // Dragging out toward the bar pins it onto the Status island.
+                let dropped_on_bar = matches!(self.screens[n].hit(&self.st, x, y), Some((Slot::Bar(_), _)));
+                if dropped_on_bar || (y - start_y).abs() > 24.0 {
+                    if !self.st.cfg.bar.pinned_tray.contains(&key) {
+                        self.set(|c| c.bar.pinned_tray.push(key));
+                    }
+                }
+            }
             Grab::Island(..) => {
                 self.shown.held = None;
                 self.dirty |= topic::VIEW;
@@ -499,7 +524,7 @@ impl App {
                 self.shown.cargo = None;
                 self.dirty |= topic::VIEW;
             }
-            Grab::Text(..) => {}
+            Grab::Text(..) | Grab::Tray(..) => {}
         }
     }
 
