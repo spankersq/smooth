@@ -134,7 +134,7 @@ fn player_target(st: &State, source: &str) -> Option<Act> {
     }
     let windows = st.wins.iter().filter_map(|w| Some((st.owner.get(&w.hwnd)?.as_str(), w.aumid.as_str(), w.exe.as_str())));
     if let Some(id) = smooth_core::tasks::media_owner(source, windows) {
-        return Some(Act::App(id.to_owned()));
+        return Some(Act::Player(id.to_owned()));
     }
     let apps: Vec<(&str, &str)> = st.apps.iter().map(|a| (a.id.as_str(), a.target.as_str())).collect();
     let idx = smooth_core::tasks::match_app(source, source, &apps)?;

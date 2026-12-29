@@ -15,9 +15,13 @@ struct Item {
     bad: bool,
     /// For the right button.
     alt: Act,
+    /// Belongs to the row above it.
+    deep: bool,
 }
 const ROW: f32 = 34.0;
 const GAP: f32 = 9.0;
+/// How far a row moves in that belongs to another.
+const DEEP: f32 = 20.0;
 /// Marks a line that only says something.
 const QUESTION: char = ' ';
 /// Leaves the place of the icon empty.
@@ -32,8 +36,8 @@ pub fn question(st: &State, id: &str) -> String {
     tr("Uninstall {}?").replace("{}", &name)
 }
 fn items(st: &State, monitor: isize, m: &Menu) -> Vec<Option<Item>> {
-    let i = |glyph, label: &str, act| Some(Item { glyph, label: label.into(), act, bad: false, alt: Act::None });
-    let bad = |glyph, label: &str, act| Some(Item { glyph, label: label.into(), act, bad: true, alt: Act::None });
+    let i = |glyph, label: &str, act| Some(Item { glyph, label: label.into(), act, bad: false, alt: Act::None, deep: false });
+    let bad = |glyph, label: &str, act| Some(Item { glyph, label: label.into(), act, bad: true, alt: Act::None, deep: false });
     match m {
         Menu::App(id) => {
             let t = st.tasks.iter().find(|t| t.id == *id);
@@ -41,14 +45,26 @@ fn items(st: &State, monitor: isize, m: &Menu) -> Vec<Option<Item>> {
             let open = windows > 0;
             let game = id.starts_with("steam:");
             let mut v = vec![];
-            let file = |glyph, label: &str, path: &String| {
-                let alt = Act::Open(What::Menu(Menu::AppFile(id.clone(), path.clone())));
-                Some(Item { glyph, label: label.into(), act: Act::Url(path.clone()), bad: false, alt })
-            };
             let kept = st.cfg.bar.file_pins.get(id).map_or(&[][..], |l| l);
-            v.extend(kept.iter().map(|p| file(g::PIN, p.rsplit('\\').next().unwrap_or(p), p)));
-            let recent = st.jump_lists.get(id).into_iter().flatten().filter(|f| !kept.contains(&f.1));
-            v.extend(recent.take(6).map(|(label, path)| file(g::FILE, label, path)));
+            let mut file = |label: &str, path: &String| {
+                let pinned = kept.contains(path);
+                let row = |glyph, label: &str, act, deep| Some(Item { glyph, label: label.into(), act, bad: false, alt: Act::FileMore(path.clone()), deep });
+                v.push(row(if pinned { g::PIN } else { g::FILE }, label, Act::Url(path.clone()), false));
+                // Unfolded in place, so the list stays. Next to the bar the menu grows upwards, which puts the last of
+                // these under the pointer: one that changes nothing.
+                if st.file_more.as_ref() == Some(path) {
+                    let (glyph, label) = if pinned { (g::UNPIN, tr("Unpin")) } else { (g::PIN, tr("Pin to this list")) };
+                    v.push(row(glyph, label, Act::FilePin(id.clone(), path.clone()), true));
+                    v.push(row(g::HIDE, tr("Remove from this list"), Act::FileOff(id.clone(), path.clone()), true));
+                    v.push(row(g::FOLDER, tr("Show in folder"), Act::Reveal(path.clone()), true));
+                }
+            };
+            for p in kept {
+                file(p.rsplit('\\').next().unwrap_or(p), p);
+            }
+            for (label, path) in st.jump_lists.get(id).into_iter().flatten().filter(|f| !kept.contains(&f.1)).take(6) {
+                file(label, path);
+            }
             if !v.is_empty() {
                 v.push(None);
             }
@@ -93,21 +109,11 @@ fn items(st: &State, monitor: isize, m: &Menu) -> Vec<Option<Item>> {
         }
         Menu::Uninstall(id) => {
             // The question comes first, right under the pointer, so a second click hits nothing.
-            let first = Item { glyph: QUESTION, label: question(st, id), act: Act::None, bad: false, alt: Act::None };
+            let first = Item { glyph: QUESTION, label: question(st, id), act: Act::None, bad: false, alt: Act::None, deep: false };
             vec![Some(first), None, bad(g::DELETE, tr("Uninstall"), Act::Uninstall(id.clone())), i(g::CLOSE, tr("Cancel"), Act::None)]
         }
         Menu::File(path) => {
             vec![i(g::WINDOW, tr("Open"), Act::Url(path.clone())), i(g::FOLDER, tr("Show in folder"), Act::Reveal(path.clone())), i(g::COPY, tr("Copy the path"), Act::Copy(path.clone()))]
-        }
-        Menu::AppFile(id, path) => {
-            let kept = st.cfg.bar.file_pins.get(id).is_some_and(|l| l.contains(path));
-            vec![
-                i(g::WINDOW, tr("Open"), Act::Url(path.clone())),
-                i(g::FOLDER, tr("Show in folder"), Act::Reveal(path.clone())),
-                None,
-                if kept { i(g::UNPIN, tr("Unpin"), Act::FilePin(id.clone(), path.clone())) } else { i(g::PIN, tr("Pin to this list"), Act::FilePin(id.clone(), path.clone())) },
-                i(g::HIDE, tr("Remove from this list"), Act::FileOff(id.clone(), path.clone())),
-            ]
         }
         Menu::Bar => {
             let mut v = vec![];
@@ -193,7 +199,7 @@ fn items(st: &State, monitor: isize, m: &Menu) -> Vec<Option<Item>> {
 
 pub fn size(st: &State, sh: &Shared, ctx: Ctx, m: &Menu) -> (f32, f32) {
     let v = items(st, ctx.monitor, m);
-    let w = v.iter().flatten().map(|i| sh.measure(&i.label, 13.0, if i.glyph == QUESTION { 600 } else { 400 }, None).0 - if i.glyph == QUESTION { 28.0 } else { 0.0 });
+    let w = v.iter().flatten().map(|i| sh.measure(&i.label, 13.0, if i.glyph == QUESTION { 600 } else { 400 }, None).0 - if i.glyph == QUESTION { 28.0 } else { 0.0 } + if i.deep { DEEP } else { 0.0 });
     let w = w.fold(120.0, f32::max).min(320.0);
     (w.ceil() + 68.0, v.iter().map(|i| if i.is_some() { ROW } else { GAP }).sum::<f32>() + 14.0)
 }
@@ -207,7 +213,10 @@ pub fn draw(ui: &mut Ui, m: &Menu) {
             ui.p.fill(rect(r.x + 8.0, r.cy() - 0.5, r.w - 16.0, 1.0), 0.0, c.line);
             continue;
         };
-        let r = a.cut_top(ROW);
+        let mut r = a.cut_top(ROW);
+        if i.deep {
+            r.cut_left(DEEP);
+        }
         if i.glyph == QUESTION {
             ui.text(&i.label, r.inset(11.0, 0.0), 13.0, 600, c.text);
             continue;

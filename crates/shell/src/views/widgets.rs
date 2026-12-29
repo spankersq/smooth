@@ -7,12 +7,11 @@ use smooth_core::date::{Date, DAY};
 use smooth_core::i18n::{capital, plural, span, tr, weekday, weekday_short};
 use smooth_core::usage::{seats, Plan, Window};
 use smooth_core::{rect, Rect};
-use smooth_platform::media::{Button, Cmd, Player};
+use smooth_platform::media::Player;
 use smooth_platform::wins::Win;
 
 const PAD: f32 = 18.0;
 const TOP: usize = 6;
-const TRANSPORT: f32 = 44.0;
 /// One window among those of an app.
 pub const PREVIEW: (f32, f32) = (230.0, 170.0);
 
@@ -23,8 +22,7 @@ pub fn size(st: &State, ctx: Ctx, w: &What) -> (f32, f32) {
         What::Windows(id) => {
             let n = st.windows_on(id, ctx.monitor).len().max(1);
             let cols = n.min(4) as f32;
-            let keys = if preview_player(st, id).is_some() { TRANSPORT } else { 0.0 };
-            (cols * 236.0 + 20.0, (n.div_ceil(4) as f32 * 176.0 + 20.0 + keys).min(max))
+            (cols * 236.0 + 20.0, (n.div_ceil(4) as f32 * 176.0 + 20.0).min(max))
         }
         What::Widget(i) => match i {
             Island::Memory | Island::Cpu => (340.0, PAD * 2.0 + 30.0 + 92.0 + 34.0 + TOP as f32 * 38.0),
@@ -472,14 +470,9 @@ fn preview_player<'a>(st: &'a State, id: &str) -> Option<&'a Player> {
 fn app_windows(ui: &mut Ui, id: &str) {
     let (st, c) = (ui.st, ui.c);
     let list = windows(st, id, ui.ctx.monitor);
-    let mut area = ui.p.area();
+    let area = ui.p.area();
+    // Only for the cover on a window that is minimized. The controls are on the media tab.
     let player = preview_player(st, id);
-    if let Some(p) = player {
-        let keys = area.cut_bottom(TRANSPORT).offset(0.0, -10.0);
-        let cmd = |b| Cmd::Preview(p.key, b);
-        let toggle = if p.playing { Button::Pause } else { Button::Play };
-        super::home::transport_keys(ui, keys, p.playing, p.can_prev.then(|| cmd(Button::Previous)), p.can_play_pause.then(|| cmd(toggle)), p.can_next.then(|| cmd(Button::Next)));
-    }
     let rows = list.len().div_ceil(4).max(1);
     let step = ((area.h - 20.0) / rows as f32).min(176.0);
     for (n, w) in list.iter().enumerate() {
@@ -603,15 +596,16 @@ mod tests {
     }
 
     #[test]
-    fn preview_reserves_one_row_per_app_and_respects_screen_height() {
+    fn preview_has_no_row_for_controls_and_respects_screen_height() {
         let mut st = example();
         let mut ctx = Ctx { w: 1366.0, h: 768.0, monitor: 1, apps: 1 };
         let what = What::Windows("Player".into());
+        assert!(preview_player(&st, "Player").is_some());
         let height = size(&st, ctx, &what).1;
         st.cfg.home.media = false;
-        assert_eq!(height, size(&st, ctx, &what).1 + TRANSPORT);
+        assert_eq!(height, size(&st, ctx, &what).1);
         st.cfg.home.media = true;
         ctx.h = 300.0;
-        assert_eq!(size(&st, ctx, &what).1, 210.0);
+        assert!(size(&st, ctx, &what).1 <= 210.0);
     }
 }

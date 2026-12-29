@@ -64,8 +64,6 @@ pub enum Menu {
     /// Asks first: many uninstallers do not.
     Uninstall(String),
     File(String),
-    /// A file on the menu of an app: the app and the path.
-    AppFile(String, String),
     Bar,
     Power,
     Langs,
@@ -159,6 +157,8 @@ pub enum Act {
     Toggle(What),
     Close,
     App(String),
+    /// The app that plays something: to the window that plays it.
+    Player(String),
     Windows(String),
     Launch(String),
     Admin(String),
@@ -220,6 +220,8 @@ pub enum Act {
     Plan(u128),
     Tray(usize),
     TrayMenu(usize),
+    /// Unfold what can be done with a file on the menu of an app, or fold it again.
+    FileMore(String),
     /// Keep a file at the top of the menu of an app, or take it off. The app and the path.
     FilePin(String, String),
     FileOff(String, String),
@@ -412,6 +414,8 @@ pub struct State {
     /// Loaded Windows keyboard layouts and active layout handle.
     pub langs: Vec<os::langs::Layout>,
     pub lang: isize,
+    /// The file on the open menu of an app that shows what can be done with it.
+    pub file_more: Option<String>,
     /// Cached per-app Jump List recent files (`app_id -> [(label, path)]`).
     pub jump_lists: HashMap<String, Vec<(String, String)>>,
 
@@ -505,6 +509,7 @@ impl State {
             tray: vec![],
             langs: vec![],
             lang: 0,
+            file_more: None,
             jump_lists: Default::default(),
             weather: None,
             towns: vec![],

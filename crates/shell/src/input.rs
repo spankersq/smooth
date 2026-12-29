@@ -298,14 +298,16 @@ impl App {
             (None, _) => self.later(Tick::Peek, 100),
         }
     }
-    /// The window whose picture the pointer is on, among those of an app, and our window there.
+    /// The window whose picture the pointer is on, among those of an app, and ours that it has to stay behind: the one with
+    /// the glass, which itself lies behind the one that takes the clicks.
     pub fn pointed_window(&self) -> Option<(isize, isize)> {
         let (win, Slot::Pop, Some(place)) = self.hover? else { return None };
         if !matches!(self.panel(), Some(What::Windows(_))) || self.shown.menu.is_some() {
             return None;
         }
-        match self.screens[self.index(win)?].spot(Slot::Pop, place)?.0.act {
-            Act::Window(h) | Act::CloseWindow(h) if wins::exists(h) => Some((h, win)),
+        let s = &self.screens[self.index(win)?];
+        match s.spot(Slot::Pop, place)?.0.act {
+            Act::Window(h) | Act::CloseWindow(h) if wins::exists(h) => Some((h, s.show)),
             _ => None,
         }
     }
@@ -506,6 +508,8 @@ impl App {
                         }
                         let act = match (&spot.alt, slot) {
                             (Act::None, _) if self.is_island(n, slot) => Act::Open(What::Menu(Menu::Bar)),
+                            // Nothing was chosen, so the menu stays.
+                            (Act::None, Slot::Menu) => return,
                             (Act::TrayMenu(i), _) if win::held(VK_SHIFT) => {
                                 let Some(icon) = self.st.tray.get(*i) else { return };
                                 let pid = smooth_platform::tray::owner_pid(icon);

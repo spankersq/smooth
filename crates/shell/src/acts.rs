@@ -11,7 +11,7 @@ use smooth_core::removal::Remove;
 use smooth_core::stash::StashKind;
 use smooth_core::store::{OwnEvent, Todo};
 use smooth_core::{quickadd, Rect};
-use smooth_platform::{apps, audio, clipboard, media, net, notify, power, taskbar, tray, util, wallpaper, wins};
+use smooth_platform::{apps, audio, clipboard, media, net, notify, power, tabs, taskbar, tray, util, wallpaper, wins};
 use std::time::{Duration, Instant};
 use windows::Win32::Foundation::RECT;
 
@@ -33,8 +33,8 @@ impl App {
         }
     }
     pub fn act(&mut self, a: Act, at: At) {
-        // A menu is gone once something was chosen from it.
-        if at.slot == Slot::Menu {
+        // A menu is gone once something was chosen from it, except for what changes the menu itself.
+        if at.slot == Slot::Menu && !matches!(a, Act::FileMore(_) | Act::FilePin(..) | Act::FileOff(..)) {
             self.close_menu();
         }
         match a {
@@ -63,6 +63,7 @@ impl App {
             Act::Close => self.close(true),
 
             Act::App(id) => self.app(&id, at),
+            Act::Player(id) => self.show_player(&id),
             Act::Windows(id) => self.open(What::Windows(id), Some(at.monitor), Some(at.from)),
             Act::Launch(id) => self.launch(id, false),
             Act::Admin(id) => self.launch(id, true),
@@ -344,12 +345,22 @@ impl App {
                 self.tray_icon(i, at, if again { tray::Click::Double } else { tray::Click::Left });
             }
             Act::TrayMenu(i) => self.tray_icon(i, at, tray::Click::Right),
-            Act::FilePin(app, path) => self.set(|c| c.bar.toggle_file_pin(&app, &path)),
+            Act::FileMore(path) => {
+                self.st.file_more = if self.st.file_more.as_ref() == Some(&path) { None } else { Some(path) };
+                self.menu_changed();
+            }
+            Act::FilePin(app, path) => {
+                self.set(|c| c.bar.toggle_file_pin(&app, &path));
+                self.st.file_more = None;
+                self.menu_changed();
+            }
             Act::FileOff(app, path) => {
                 if let Some(l) = self.st.jump_lists.get_mut(&app) {
                     l.retain(|f| f.1 != path);
                 }
                 self.set(|c| c.bar.take_file_off(&app, &path, util::now()));
+                self.st.file_more = None;
+                self.menu_changed();
             }
             Act::Lang(hkl) => {
                 let target = self.before();
@@ -443,6 +454,12 @@ impl App {
         }
     }
 
+    /// The rows of the open menu are others now, or elsewhere.
+    fn menu_changed(&mut self) {
+        // The next move of the pointer finds out what is under it.
+        (self.hover, self.focus) = (None, None);
+        self.dirty |= topic::VIEW;
+    }
     fn windows_of(&self, id: &str, monitor: isize) -> Vec<isize> {
         self.st.windows_on(id, monitor).iter().map(|w| w.hwnd).collect()
     }
@@ -485,6 +502,31 @@ impl App {
         self.close(false);
         self.poke(id, Poke::Hop(STEP));
         wins::activate(w);
+    }
+    /// A click on what is playing: to its window, and there to its tab. The panel stays for as long as the pointer is on it.
+    fn show_player(&mut self, id: &str) {
+        let all: Vec<(isize, &str)> = self.st.wins.iter().filter(|w| self.st.owner.get(&w.hwnd).is_some_and(|o| o == id)).map(|w| (w.hwnd, w.title.as_str())).collect();
+        let song = self.st.track.as_ref().map_or("", |t| t.title.as_str()).to_string();
+        let here = smooth_core::tasks::playing(&all, &song, self.st.active);
+        let all: Vec<isize> = all.iter().map(|w| w.0).collect();
+        let Some(other) = smooth_core::tasks::to_show(&all, self.st.active) else {
+            return self.launch(id.to_string(), false);
+        };
+        if self.hover.is_some() && self.panel().is_some() {
+            // Another window gets the keyboard now, which would close it otherwise.
+            self.soft = true;
+        } else {
+            self.close(false);
+        }
+        self.poke(id, Poke::Hop(STEP));
+        if self.run.hands_off {
+            return;
+        }
+        match here {
+            Some(w) => wins::activate(w),
+            // It may play in a tab that is not in front.
+            None => util::thread("tabs", move || wins::activate(tabs::show(&all, &song).unwrap_or(other))),
+        }
     }
     fn launch(&mut self, id: String, admin: bool) {
         self.expect();

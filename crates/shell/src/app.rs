@@ -1861,6 +1861,7 @@ impl App {
             let exe = self.st.app(id).map(|a| a.target.clone()).filter(|t| !t.is_empty()).unwrap_or_else(|| if id.contains(":\\") { id.clone() } else { String::new() });
             jobs::jump_list(&self.link, id.clone(), aumid, exe, self.st.cfg.bar.files_off.clone());
         }
+        self.st.file_more = None;
         self.clear_tray_menu();
         self.shown.tip = None;
         self.cancel(Tick::Tip);

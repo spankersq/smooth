@@ -43,6 +43,35 @@ pub fn to_show(windows: &[isize], active: isize) -> Option<isize> {
     windows.iter().find(|w| **w == active).or(windows.first()).copied()
 }
 
+/// How well a title fits what is playing, the best first.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord)]
+pub enum Named {
+    /// It begins with the name of it, as "Song - Videos - Browser" does.
+    First,
+    Somewhere,
+}
+/// Is this the title of a window or tab that plays `song`? They may space it differently, and sites put the number of
+/// messages first: "(3) Song - Videos".
+pub fn named(title: &str, song: &str) -> Option<Named> {
+    let plain = |s: &str| s.split_whitespace().collect::<Vec<_>>().join(" ").to_lowercase();
+    let (title, song) = (plain(title), plain(song));
+    if song.is_empty() {
+        return None;
+    }
+    let count = title.strip_prefix('(').and_then(|t| t.split_once(") ")).filter(|(n, _)| n.chars().all(|c| c.is_ascii_digit() || c == '+'));
+    let after = |t: &str| t.strip_prefix(song.as_str()).is_some_and(|rest| !rest.starts_with(char::is_alphanumeric));
+    if after(&title) || count.is_some_and(|(_, t)| after(t)) {
+        return Some(Named::First);
+    }
+    // Something as short as "Go" is in many titles by chance.
+    (song.chars().count() > 3 && title.contains(&song)).then_some(Named::Somewhere)
+}
+/// The window of a player that plays `song`, if its title begins with it: then nothing else needs to be asked.
+pub fn playing(windows: &[(isize, &str)], song: &str, active: isize) -> Option<isize> {
+    let fit: Vec<isize> = windows.iter().filter(|w| named(w.1, song) == Some(Named::First)).map(|w| w.0).collect();
+    to_show(&fit, active)
+}
+
 /// What is left of `tasks` for a screen that shows only its own windows. `pins`: whether pinned apps stay without one.
 pub fn only(tasks: &[Task], pins: bool, here: impl Fn(isize) -> bool) -> Vec<Task> {
     let own = tasks.iter().map(|t| Task { id: t.id.clone(), windows: t.windows.iter().copied().filter(|w| here(*w)).collect(), pinned: t.pinned });
@@ -267,6 +296,21 @@ mod tests {
         pins_first(&mut o, &pins);
         assert_eq!(ids(&arrange(&mut o, &pins, &w, &[])), "abcx");
     }
+    #[test]
+    fn a_player_is_found_by_what_it_plays() {
+        let w = [(1, "Calendar - Browser"), (2, "A Song - Videos - Browser"), (3, "Best of A Song - Browser")];
+        assert_eq!(playing(&w, "A Song", 1), Some(2));
+        assert_eq!(playing(&w, "Another", 3), None);
+        assert_eq!(playing(&w, " ", 3), None);
+        assert_eq!(named("(12) A  song - Videos", "A Song "), Some(Named::First));
+        assert_eq!(named("(Live) A Song", "A Song"), Some(Named::Somewhere));
+        assert_eq!(named("A Songbook", "A Song"), Some(Named::Somewhere));
+        assert_eq!(named("Go - Videos", "Go"), Some(Named::First));
+        assert_eq!(named("Google", "Go"), None);
+        assert_eq!(named("\u{6697}\u{8bed} (\u{4f34}\u{594f}) - Videos", "\u{6697}\u{8bed} (\u{4f34}\u{594f})"), Some(Named::First));
+        assert!(Named::First < Named::Somewhere);
+    }
+
     #[test]
     fn media_owner_needs_one_task_even_with_several_windows() {
         let work = ("work.lnk", "Browser.Work", r"C:\Apps\Browser.exe");
