@@ -44,12 +44,7 @@ impl App {
                 if matches!(at.slot, Slot::Bar(i) if self.panel().is_some_and(|p| grows_from(&self.st, p) != Some(i))) {
                     self.close(false);
                 }
-                let list = matches!(m, Menu::List(_));
-                self.open_menu(What::Menu(m), at.monitor, at.x, at.y);
-                // This one belongs to the whole tab, not to the point of the click.
-                if let Some(p) = self.shown.menu.as_mut().filter(|_| list) {
-                    p.from = at.from;
-                }
+                self.open_menu(What::Menu(m), at.monitor, at.x, at.y)
             }
             // It must not take the keyboard from whatever the screenshot is for.
             Act::Open(What::Shot) => self.open_soft(What::Shot, at.monitor, at.from),

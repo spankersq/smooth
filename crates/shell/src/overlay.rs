@@ -172,6 +172,9 @@ pub struct Overlay {
     alone: bool,
     /// What was out of sight goes to its new place unseen.
     unseen: bool,
+    /// Until when the pill is on its way out, and what has changed for it since.
+    stowed: Option<Instant>,
+    owed: u32,
     /// Something is full screen here, and the edge belongs to it.
     kept_off: bool,
     hide_at: Option<Instant>,
@@ -234,6 +237,8 @@ impl Overlay {
             side: Side::Here,
             alone: false,
             unseen: false,
+            stowed: None,
+            owed: 0,
             kept_off: false,
             hide_at: None,
         };
@@ -350,12 +355,22 @@ impl Overlay {
         let first = self.bar.is_empty();
         let unseen = std::mem::take(&mut self.unseen);
 
+        // It leaves with what it said, not with what it would say next.
+        let leaving = self.stowed.is_some_and(|t| Instant::now() < t);
+        let owed = if leaving { 0 } else { std::mem::take(&mut self.owed) };
+
         let mut old = std::mem::take(&mut self.bar);
         for (i, r) in &places {
             let what = panel.as_ref().map(|p| &p.what).filter(|_| grown.is_some_and(|(owner, _)| owner == *i)).cloned().unwrap_or(What::Island(*i));
             match old.iter().position(|b| b.0 == *i) {
                 Some(k) => {
                     let (_, mut s) = old.remove(k);
+                    if *i == Island::Pill && leaving && s.what == what && matches!(what, What::Island(_)) {
+                        self.owed |= dirty;
+                        self.bar.push((*i, s));
+                        continue;
+                    }
+                    let dirty = if *i == Island::Pill { dirty | owed } else { dirty };
                     let held = shown.held.is_some_and(|h| h.0 == *i);
                     let opens = matches!(s.what, What::Island(_)) && !matches!(what, What::Island(_));
                     // Growing swings a little, going back does not.
@@ -413,7 +428,6 @@ impl Overlay {
             match &p.what {
                 w if in_the_middle(w) => layout::middle(cx.ctx, s),
                 What::Start => layout::above_center(st, cx.ctx, s, 10.0),
-                What::Menu(Menu::List(_)) => layout::under(cx.ctx, p.from, s),
                 What::Menu(_) => layout::at(st, cx.ctx, p.from.x, p.from.y, s),
                 // Magnified apps reach above the bar.
                 What::Tip(_) => layout::above(st, cx.ctx, p.from, s, if apps.is_some_and(|a| a.contains(p.from.cx(), p.from.cy())) { 19.0 } else { 9.0 }),
@@ -438,7 +452,6 @@ impl Overlay {
                     let s = Surface::new(&cx, &self.style, size, &p.what, r, anchor)?;
                     self.panels.Children()?.InsertAtTop(&s.glass.root)?;
                     let at = match &p.what {
-                        What::Menu(Menu::List(_)) => (r.cx(), r.y),
                         What::Menu(_) => (p.from.x, p.from.y),
                         What::Start => (r.cx(), if bottom { r.bottom() } else { r.y }),
                         _ if anchor == (0.5, 0.5) => (r.cx(), r.cy()),
@@ -769,6 +782,7 @@ impl Overlay {
             self.alone = alone;
         }
         let time = self.carry(st, motion, from, |i| Some(side.shows(i)).filter(|on| *on != was.shows(i)));
+        self.stowed = (was.shows(Island::Pill) && !side.shows(Island::Pill)).then(|| Instant::now() + time);
         if side == Side::Gone {
             // Gone from the screen altogether, so the system can hand it to the video or the game.
             self.hide_at = Some(Instant::now() + time + Duration::from_millis(90));
@@ -779,6 +793,10 @@ impl Overlay {
             self.wake();
         }
         self.mask(st);
+    }
+    /// When the pill, which is leaving, will be out of sight.
+    pub fn stowed_at(&self) -> Option<Instant> {
+        self.stowed
     }
     fn wake(&mut self) {
         self.hide_at = None;

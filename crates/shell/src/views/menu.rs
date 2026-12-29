@@ -173,7 +173,7 @@ fn items(st: &State, monitor: isize, m: &Menu) -> Vec<Option<Item>> {
                 Tab::Todo => Act::TodoClear,
                 Tab::Notes => Act::NotesClear,
             };
-            vec![bad(NONE, tr("Clear all"), clear)]
+            vec![bad(g::DELETE, tr("Clear all"), clear)]
         }
         Menu::Stash(id) => {
             let Some(x) = st.stash.items.iter().find(|i| i.id == *id) else { return vec![] };
@@ -208,7 +208,7 @@ fn items(st: &State, monitor: isize, m: &Menu) -> Vec<Option<Item>> {
 pub fn size(st: &State, sh: &Shared, ctx: Ctx, m: &Menu) -> (f32, f32) {
     let v = items(st, ctx.monitor, m);
     if let (Menu::List(_), Some(Some(i))) = (m, v.first()) {
-        return (sh.measure(&i.label, 13.0, 400, None).0.ceil() + 40.0, 40.0);
+        return (sh.measure(&i.label, 13.0, 400, None).0.ceil() + 54.0, 40.0);
     }
     let w = v.iter().flatten().map(|i| sh.measure(&i.label, 13.0, if i.glyph == QUESTION { 600 } else { 400 }, None).0 - if i.glyph == QUESTION { 28.0 } else { 0.0 } + if i.deep { DEEP } else { 0.0 });
     let w = w.fold(120.0, f32::max).min(320.0);
@@ -218,11 +218,14 @@ pub fn size(st: &State, sh: &Shared, ctx: Ctx, m: &Menu) -> (f32, f32) {
 pub fn draw(ui: &mut Ui, m: &Menu) {
     let c = ui.c;
     if let Menu::List(_) = m {
-        // One short word needs no icon and no more room than a button.
+        // One short word needs no more room than a button.
         let r = ui.p.area().inset(5.0, 5.0);
         for i in items(ui.st, ui.ctx.monitor, m).into_iter().flatten() {
             ui.spot(r, &i.label, 13.0, i.act);
-            ui.center(&i.label, r, 13.0, 400, c.bad);
+            let mut q = r.inset(11.0, 0.0);
+            ui.p.icon(i.glyph, q.cut_left(14.0), 14.0, c.bad);
+            q.cut_left(7.0);
+            ui.text(&i.label, q, 13.0, 400, c.bad);
         }
         return;
     }

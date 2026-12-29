@@ -36,6 +36,8 @@ use windows::Win32::UI::WindowsAndMessaging::*;
 /// Things that happen at a time.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Tick {
+    /// The pill has left the screen.
+    Stowed,
     Minute,
     Second,
     Stats,
@@ -203,6 +205,8 @@ pub struct App {
     reached: Vec<isize>,
     /// The screen where the pointer called the bar back.
     pub revealed: Option<isize>,
+    /// The bar was called while it is not wanted, so what the pill says waits.
+    holding: bool,
     pub game: bool,
     visible: bool,
     /// The player whose sound moves the bars.
@@ -319,6 +323,7 @@ impl App {
             covered: vec![],
             reached: vec![],
             revealed: None,
+            holding: false,
             game: false,
             visible: true,
             listening: None,
@@ -588,6 +593,9 @@ impl App {
                 let _ = self.to.stats.send(ask);
             }
             Tick::Pill => {
+                if self.holding {
+                    self.hold(true);
+                }
                 let now = Instant::now();
                 if self.st.toast.as_ref().is_some_and(|t| t.until <= now) {
                     self.st.toast = None;
@@ -601,6 +609,8 @@ impl App {
                 self.shot_expires();
                 self.dirty |= topic::PILL | topic::NOTES;
             }
+            // Out of sight, the pill can become what it is next.
+            Tick::Stowed => self.dirty |= topic::PILL,
             Tick::Paste => self.go_on_pasting(),
             Tick::Land => self.land(),
             Tick::Level => self.level(),
@@ -1561,6 +1571,7 @@ impl App {
     }
     /// Show as much of the bar on each screen as is wanted there.
     pub fn aside(&mut self) {
+        let mut called = false;
         for n in 0..self.screens.len() {
             let id = self.screens[n].m.id;
             let full = self.covered.contains(&id) || self.game && self.covered.is_empty();
@@ -1578,8 +1589,10 @@ impl App {
             let menu = self.shown.menu.as_ref().is_some_and(|p| p.monitor == id);
             // A screenshot preview can float above the pill while the other islands stay hidden.
             let shot = panel.is_some() && self.panel() == Some(&What::Shot);
-            // Nor does the pill, while it is pointed at.
-            let pointed = s.side == Side::Pill && matches!(self.hover, Some((w, Slot::Bar(Island::Pill), _)) if w == s.input);
+            // Nor does the pill, while it is pointed at and still has something to say. With nothing left it goes, or the
+            // music would take the place of what was just sent away.
+            let says = matches!(self.st.pill(), Pill::Toast | Pill::Shot | Pill::Code);
+            let pointed = says && s.side == Side::Pill && matches!(self.hover, Some((w, Slot::Bar(Island::Pill), _)) if w == s.input);
             let side = Side::of(Scene {
                 away,
                 revealed: self.revealed == Some(id),
@@ -1587,15 +1600,29 @@ impl App {
                 middle: panel == Some(true) || cargo || self.shown.picker.as_ref().is_some_and(|p| p.monitor == id),
                 news: pointed || shot || self.news(full),
             });
+            called |= away && side == Side::Here || pointed;
             if s.side != side {
                 let from = self.along(&self.screens[n]);
                 self.screens[n].step_aside(&self.st, self.motion, side, from);
                 self.dirty |= topic::CLOCK;
+                if let Some(t) = self.screens[n].stowed_at() {
+                    self.at(Tick::Stowed, t);
+                }
             }
             if pointed {
                 self.after(Tick::Look, 400);
             }
         }
+        self.hold(called);
+    }
+    /// A notification or screenshot stays for as long as the bar is out that was called while it was there, and has all
+    /// of its time again once the bar has left.
+    fn hold(&mut self, called: bool) {
+        if !std::mem::replace(&mut self.holding, called) && !called {
+            return;
+        }
+        let until = Instant::now() + Duration::from_secs(self.st.cfg.alerts.seconds as u64);
+        extend(self.st.toast.as_mut().map(|t| &mut t.until), self.st.shot.as_mut().map(|s| &mut s.until), until);
     }
     /// Has the pill something to say that is worth coming out for? Over a video only the volume is.
     fn news(&self, full: bool) -> bool {
@@ -2333,10 +2360,36 @@ fn active_levels(listening: bool, playing: bool, incoming: [f32; os::audio::BAND
     (listening && playing).then_some(incoming)
 }
 
+/// Both get the new time, but the one that came last stays in front.
+fn extend(toast: Option<&mut Instant>, shot: Option<&mut Instant>, until: Instant) {
+    let behind = until - Duration::from_millis(1);
+    match (toast, shot) {
+        (Some(t), Some(s)) => (*t, *s) = if *s > *t { (behind, until) } else { (until, behind) },
+        (Some(x), None) | (None, Some(x)) => *x = until,
+        (None, None) => {}
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
 
+    #[test]
+    fn what_waits_in_the_pill_keeps_its_order() {
+        let now = Instant::now();
+        let at = |s| now + Duration::from_secs(s);
+        for (t, s) in [(3, 5), (5, 3)] {
+            let (mut toast, mut shot) = (at(t), at(s));
+            for _ in 0..3 {
+                super::extend(Some(&mut toast), Some(&mut shot), at(9));
+                assert_eq!(shot > toast, s > t);
+                assert!(toast.min(shot) > at(8));
+            }
+        }
+        let mut one = at(1);
+        super::extend(None, Some(&mut one), at(9));
+        assert_eq!(one, at(9));
+    }
     #[test]
     fn step_aside_survives_native_start_menu_until_focus_leaves() {
         // Enter game mode when a fullscreen game covers a screen.

@@ -56,11 +56,10 @@ impl<'a, 'p> Flow<'_, 'a, 'p> {
         let w = self.sh.measure(s, SIZE, weight, None).0.max(self.sh.measure(like, SIZE, weight, None).0).ceil() + 1.0;
         self.add(w, |ui, r| ui.text(s, r.offset(0.0, -0.064 * SIZE), SIZE, weight, col));
     }
-    /// The button that sends away what the pill has come out to say, easy to find.
+    /// The button that sends away what the pill has come out to say. Pointing at it draws the circle.
     fn dismiss(&mut self, act: Act) {
         self.add(28.0, |ui, r| {
             let r = r.center(26.0, 26.0);
-            ui.p.circle(r.cx(), r.cy(), 13.0, ui.c.track);
             ui.p.icon(g::CLOSE, r, 11.0, ui.c.text);
             ui.spot(r, tr("Dismiss"), 13.0, act);
         });
