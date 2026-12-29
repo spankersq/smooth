@@ -56,7 +56,7 @@ pub fn grows_from(st: &State, w: &What) -> Option<Island> {
 /// The island that normally expands, even when the panel is set to float.
 pub fn panel_owner(w: &What) -> Option<Island> {
     match w {
-        What::Home | What::Code | What::Clips | What::Shot | What::Update => Some(Island::Pill),
+        What::Home | What::Media | What::Code | What::Clips | What::Shot | What::Update => Some(Island::Pill),
         What::Quick(_) => Some(Island::Status),
         _ => None,
     }
@@ -413,6 +413,7 @@ impl Overlay {
             match &p.what {
                 w if in_the_middle(w) => layout::middle(cx.ctx, s),
                 What::Start => layout::above_center(st, cx.ctx, s, 10.0),
+                What::Menu(Menu::List(_)) => layout::under(cx.ctx, p.from, s),
                 What::Menu(_) => layout::at(st, cx.ctx, p.from.x, p.from.y, s),
                 // Magnified apps reach above the bar.
                 What::Tip(_) => layout::above(st, cx.ctx, p.from, s, if apps.is_some_and(|a| a.contains(p.from.cx(), p.from.cy())) { 19.0 } else { 9.0 }),
@@ -437,6 +438,7 @@ impl Overlay {
                     let s = Surface::new(&cx, &self.style, size, &p.what, r, anchor)?;
                     self.panels.Children()?.InsertAtTop(&s.glass.root)?;
                     let at = match &p.what {
+                        What::Menu(Menu::List(_)) => (r.cx(), r.y),
                         What::Menu(_) => (p.from.x, p.from.y),
                         What::Start => (r.cx(), if bottom { r.bottom() } else { r.y }),
                         _ if anchor == (0.5, 0.5) => (r.cx(), r.cy()),
@@ -996,7 +998,7 @@ mod tests {
         let mut st = State::new(Default::default(), look);
         for floating in [false, true, false] {
             st.cfg.bar.floating_panels = floating;
-            for what in [What::Home, What::Clips, What::Code, What::Shot, What::Update] {
+            for what in [What::Home, What::Media, What::Clips, What::Code, What::Shot, What::Update] {
                 assert_eq!(grows_from(&st, &what), (!floating).then_some(Island::Pill));
             }
             assert_eq!(grows_from(&st, &What::Quick(Quick::Main)), (!floating).then_some(Island::Status));

@@ -88,6 +88,7 @@ Set a timer = Imposta un timer
 Timer: 1h 30… = Timer: 1h 30…
 Delete = Elimina
 Clear everything = Cancella tutto
+Clear all = Cancella tutto
 Later = Più tardi
 Not now = Non ora
 Earlier = Prima

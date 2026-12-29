@@ -92,6 +92,7 @@ Set a timer = Đặt hẹn giờ
 Timer: 1h 30… = Hẹn giờ: 1h 30…
 Delete = Xóa
 Clear everything = Xóa mọi thứ
+Clear all = Xóa mọi thứ
 Later = Sau
 Not now = Để sau
 Earlier = Trước

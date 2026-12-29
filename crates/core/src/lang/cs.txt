@@ -89,6 +89,7 @@ Set a timer = Nastavit časovač
 Timer: 1h 30… = Časovač: 1h 30…
 Delete = Smazat
 Clear everything = Vymazat vše
+Clear all = Vymazat vše
 Later = Později
 Not now = Teď ne
 Earlier = Dříve

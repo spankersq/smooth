@@ -91,6 +91,7 @@ Set a timer = Pon un temporizador
 Timer: 1h 30… = Tiempo: 1h 30…
 Delete = Eliminar
 Clear everything = Borrar todo
+Clear all = Borrar todo
 Later = Más tarde
 Not now = Ahora no
 Earlier = Antes

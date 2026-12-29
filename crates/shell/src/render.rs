@@ -89,14 +89,14 @@ fn pick(st: &mut State, name: &str) -> Option<Vec<What>> {
     Some(vec![match name {
         "bar" => return Some(vec![]),
         "home" => What::Home,
-        "month" => {
-            st.month = true;
+        "media" => What::Media,
+        "todo" => {
             st.tab = Tab::Todo;
-            What::Home
+            What::Media
         }
         "notes" => {
             st.tab = Tab::Notes;
-            What::Home
+            What::Media
         }
         "start" => What::Start,
         "search" => {
@@ -205,6 +205,7 @@ fn pick(st: &mut State, name: &str) -> Option<Vec<What>> {
         "power" => What::Quick(Quick::Power),
         "weather" => What::Weather,
         "menu" => What::Menu(Menu::App("Notes".into())),
+        "menu-list" => What::Menu(Menu::List(Tab::Notes)),
         "menu-start" => What::Menu(Menu::StartApp("Notes".into())),
         "menu-language" => What::Menu(Menu::Language),
         "menu-uninstall" => What::Menu(Menu::Uninstall("Notes".into())),

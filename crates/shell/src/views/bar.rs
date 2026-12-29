@@ -49,6 +49,22 @@ impl<'a, 'p> Flow<'_, 'a, 'p> {
         let w = self.sh.measure(s, size, weight, None).0.max(self.sh.measure(like, size, weight, None).0).ceil() + 1.0;
         self.add(w, |ui, r| ui.text(s, r, size, weight, col));
     }
+    /// Digits and capitals exactly in the middle. A line of text is centred with the room for its descenders, which leaves
+    /// these a little low. They are 10 pixels high in this size, and the bar 42: one less, and no place would be the middle.
+    fn level(&mut self, s: &str, like: &str, weight: u16, col: Color) {
+        const SIZE: f32 = 13.5;
+        let w = self.sh.measure(s, SIZE, weight, None).0.max(self.sh.measure(like, SIZE, weight, None).0).ceil() + 1.0;
+        self.add(w, |ui, r| ui.text(s, r.offset(0.0, -0.064 * SIZE), SIZE, weight, col));
+    }
+    /// The button that sends away what the pill has come out to say, easy to find.
+    fn dismiss(&mut self, act: Act) {
+        self.add(28.0, |ui, r| {
+            let r = r.center(26.0, 26.0);
+            ui.p.circle(r.cx(), r.cy(), 13.0, ui.c.track);
+            ui.p.icon(g::CLOSE, r, 11.0, ui.c.text);
+            ui.spot(r, tr("Dismiss"), 13.0, act);
+        });
+    }
     fn icon(&mut self, glyph: char, size: f32, col: Color) {
         self.add(size + 2.0, |ui, r| ui.p.icon(glyph, r, size, col));
     }
@@ -128,8 +144,10 @@ fn whole(st: &State, i: Island) -> Option<(String, Act)> {
             },
             Pill::Shot => (tr("Screenshot").into(), Act::Open(What::Shot)),
             Pill::Code => (format!("{}: {}", tr("Copy"), st.code.as_ref()?.digits), Act::CopyCode),
-            Pill::Media => (st.track.as_ref().map(|t| format!("{} – {}", t.title, t.artist))?, Act::Toggle(What::Home)),
-            _ => (tr("Home").to_string(), Act::Toggle(What::Home)),
+            Pill::Media => (st.track.as_ref().map(|t| format!("{} – {}", t.title, t.artist))?, Act::Toggle(What::Media)),
+            // These two are about the time.
+            Pill::Timer | Pill::Next(..) => (tr("Home").to_string(), Act::Toggle(What::Home)),
+            _ => (tr("Music").to_string(), Act::Toggle(What::Media)),
         }),
         Island::Memory => w("Memory"),
         Island::Cpu => w("Processor"),
@@ -337,9 +355,10 @@ fn island(f: &mut Flow, st: &State, ctx: Ctx, i: Island) {
             });
             let now = smooth_core::i18n::long_date(day) + ", " + &st.clock(minutes(st.now));
             chunk(f, tr("Home"), now, Act::Toggle(What::Home), &mut |f| {
-                f.text(&format!("{} {}", weekday_short(day.weekday()), day.d), 13.0, 400, c.dim);
+                let date = format!("{} {}", weekday_short(day.weekday()), day.d);
+                f.level(&date, &date, 400, c.dim);
                 f.gap(7.0);
-                f.sized(&st.clock(minutes(st.now)), &st.clock(20 * 60), 13.5, 600, c.text);
+                f.level(&st.clock(minutes(st.now)), &st.clock(20 * 60), 600, c.text);
             });
             f.gap(6.0);
             return;
@@ -697,10 +716,8 @@ fn pill(f: &mut Flow, st: &State) {
                 ui.text(if body.is_empty() { &n.app } else { &body }, rect(r.x, 31.0, r.w, 18.0), 12.5, 400, c.dim);
             });
             f.gap(8.0);
-            f.add(30.0, |ui, r| {
-                ui.icon_button(r.center(28.0, 28.0), g::CLOSE, tr("Dismiss"), Act::NoteDismiss(n.id));
-            });
-            f.gap(12.0);
+            f.dismiss(Act::NoteDismiss(n.id));
+            f.gap(14.0);
         }
         Pill::Shot => {
             let Some((shot, item, place)) = st.shot.and_then(|s| Some((s, st.stash.get(s.id)?, shot_place(st)?))) else { return };
@@ -723,7 +740,9 @@ fn pill(f: &mut Flow, st: &State) {
                 ui.text(title, rect(r.x, 5.0, r.w, 17.0), 12.5, 600, c.text);
                 ui.text(sub, rect(r.x, 21.0, r.w, 15.0), 11.0, 400, c.dim);
             });
-            f.gap(20.0);
+            f.gap(12.0);
+            f.dismiss(Act::ShotDismiss);
+            f.gap(8.0);
         }
         Pill::Code => {
             let Some(k) = &st.code else { return };
@@ -733,7 +752,9 @@ fn pill(f: &mut Flow, st: &State) {
             f.text(&spaced(&k.digits), 16.0, 600, c.text);
             f.gap(10.0);
             f.icon(if k.copied { g::CHECK } else { g::COPY }, 14.0, if k.copied { c.good } else { c.dim });
-            f.gap(18.0);
+            f.gap(12.0);
+            f.dismiss(Act::CodeDismiss);
+            f.gap(8.0);
         }
         Pill::Volume => {
             let v = if st.sound.muted { 0.0 } else { st.sound.volume };

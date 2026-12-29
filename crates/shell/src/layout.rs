@@ -109,6 +109,11 @@ pub fn at(st: &State, ctx: Ctx, x: f32, y: f32, s: (f32, f32)) -> Rect {
     let top = if y + s.1 > ctx.h - MARGIN { y - s.1 } else { y };
     rect(x.clamp(MARGIN, (ctx.w - s.0 - MARGIN).max(MARGIN)), top.clamp(MARGIN, (ctx.h - s.1 - MARGIN).max(MARGIN)), s.0, s.1)
 }
+/// Right under something, in the middle of it.
+pub fn under(ctx: Ctx, from: Rect, s: (f32, f32)) -> Rect {
+    let x = (from.cx() - s.0 / 2.0).round().clamp(MARGIN, (ctx.w - s.0 - MARGIN).max(MARGIN));
+    rect(x, (from.bottom() + 6.0).round().min((ctx.h - s.1 - MARGIN).max(MARGIN)), s.0, s.1)
+}
 pub fn middle(ctx: Ctx, s: (f32, f32)) -> Rect {
     rect(((ctx.w - s.0) / 2.0).round(), ((ctx.h - s.1) / 2.0 - 12.0).max(MARGIN).round(), s.0, s.1)
 }

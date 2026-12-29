@@ -91,6 +91,7 @@ Set a timer = タイマーを設定
 Timer: 1h 30… = タイマー: 1時間30分…
 Delete = 削除
 Clear everything = すべて消去
+Clear all = すべて消去
 Later = あとで
 Not now = あとで
 Earlier = 前へ

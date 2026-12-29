@@ -44,7 +44,12 @@ impl App {
                 if matches!(at.slot, Slot::Bar(i) if self.panel().is_some_and(|p| grows_from(&self.st, p) != Some(i))) {
                     self.close(false);
                 }
-                self.open_menu(What::Menu(m), at.monitor, at.x, at.y)
+                let list = matches!(m, Menu::List(_));
+                self.open_menu(What::Menu(m), at.monitor, at.x, at.y);
+                // This one belongs to the whole tab, not to the point of the click.
+                if let Some(p) = self.shown.menu.as_mut().filter(|_| list) {
+                    p.from = at.from;
+                }
             }
             // It must not take the keyboard from whatever the screenshot is for.
             Act::Open(What::Shot) => self.open_soft(What::Shot, at.monitor, at.from),
@@ -226,6 +231,19 @@ impl App {
                 }
             }
             Act::NoteDismiss(id) => self.dismiss(id),
+            Act::TodoClear => {
+                self.set_field(None);
+                self.st.todos.clear();
+                self.todos_changed();
+            }
+            Act::ShotDismiss => self.drop_shot(),
+            Act::CodeDismiss => {
+                self.st.code = None;
+                if self.panel() == Some(&What::Code) {
+                    self.close(false);
+                }
+                self.dirty |= topic::PILL | topic::NOTES;
+            }
             Act::NotesClear => {
                 self.to.notes(notify::Cmd::Clear);
                 self.st.notes.clear();
@@ -243,10 +261,6 @@ impl App {
 
             Act::Day(d) => {
                 self.st.day = d;
-                self.dirty |= topic::VIEW;
-            }
-            Act::Month => {
-                self.st.month ^= true;
                 self.dirty |= topic::VIEW;
             }
             Act::EventDelete(i) => {

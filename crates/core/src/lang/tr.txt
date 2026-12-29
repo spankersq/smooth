@@ -91,6 +91,7 @@ Set a timer = Zamanlayıcı kur
 Timer: 1h 30… = Süre: 1 sa 30…
 Delete = Sil
 Clear everything = Tümünü temizle
+Clear all = Tümünü temizle
 Later = Daha sonra
 Not now = Şimdi değil
 Earlier = Daha önce

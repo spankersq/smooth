@@ -89,6 +89,7 @@ Set a timer = Régler un minuteur
 Timer: 1h 30… = Minuteur : 1h 30…
 Delete = Supprimer
 Clear everything = Tout effacer
+Clear all = Tout effacer
 Later = Plus tard
 Not now = Pas maintenant
 Earlier = Plus tôt

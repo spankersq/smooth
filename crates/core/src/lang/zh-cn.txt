@@ -91,6 +91,7 @@ Set a timer = 设置计时器
 Timer: 1h 30… = 计时 1小时30分
 Delete = 删除
 Clear everything = 全部清除
+Clear all = 全部清除
 Later = 下一页
 Not now = 暂不
 Earlier = 上一页

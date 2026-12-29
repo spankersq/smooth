@@ -88,6 +88,7 @@ Set a timer = Установить таймер
 Timer: 1h 30… = Таймер: 1ч 30м…
 Delete = Удалить
 Clear everything = Очистить всё
+Clear all = Очистить всё
 Later = Позже
 Not now = Не сейчас
 Earlier = Раньше

@@ -89,6 +89,7 @@ Set a timer = Időzítő beállítása
 Timer: 1h 30… = Időzítő: 1h 30…
 Delete = Törlés
 Clear everything = Minden törlése
+Clear all = Minden törlése
 Later = Később
 Not now = Most nem
 Earlier = Korábban

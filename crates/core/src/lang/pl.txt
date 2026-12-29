@@ -88,6 +88,7 @@ Set a timer = Ustaw minutnik
 Timer: 1h 30… = Minutnik: 1h 30…
 Delete = Usuń
 Clear everything = Wyczyść wszystko
+Clear all = Wyczyść wszystko
 Later = Później
 Not now = Nie teraz
 Earlier = Wcześniej

@@ -24,7 +24,10 @@ use std::time::{Duration, Instant};
 #[derive(Clone, Debug, PartialEq)]
 pub enum What {
     Island(Island),
+    /// The time, the timer and the calendar.
     Home,
+    /// What is playing, and the lists: things kept, to do, notifications.
+    Media,
     Start,
     Code,
     /// What was copied, to choose from.
@@ -70,6 +73,8 @@ pub enum Menu {
     /// The languages to choose from.
     Language,
     Stash(u64),
+    /// Of one of the lists on the media panel.
+    List(Tab),
     /// A program that may have nothing but its icon in the notification area.
     Tray(Option<u32>, String),
 }
@@ -198,9 +203,12 @@ pub enum Act {
     Agent(String),
     NoteDismiss(u32),
     NotesClear,
+    TodoClear,
+    /// Send away the screenshot, or the code, that the pill shows. Both are still in the stash.
+    ShotDismiss,
+    CodeDismiss,
     CopyCode,
     Day(Date),
-    Month,
     EventDelete(usize),
     Field(Field),
     Submit(Field),
@@ -438,7 +446,6 @@ pub struct State {
     // The interface itself.
     pub tab: Tab,
     pub day: Date,
-    pub month: bool,
     pub drafts: BTreeMap<Field, TextBox>,
     pub field: Option<Field>,
     pub results: Vec<Hit>,
@@ -528,7 +535,6 @@ impl State {
             timer: None,
             tab: Tab::Stash,
             day: Date::of(now),
-            month: false,
             drafts: Default::default(),
             field: None,
             results: vec![],

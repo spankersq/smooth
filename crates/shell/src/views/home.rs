@@ -1,4 +1,4 @@
-//! The pill's main panel: music, timer, things kept, the day.
+//! The two panels of the pill: the time, the timer and the calendar; music and the lists.
 use super::bar::{greeting, music_color};
 use crate::state::*;
 use crate::ui::*;
@@ -22,9 +22,6 @@ fn tab(st: &State) -> Option<Tab> {
     t.iter().copied().find(|x| *x == st.tab).or(t.first().copied())
 }
 fn weeks(st: &State) -> usize {
-    if !st.month {
-        return 1;
-    }
     let first = smooth_core::date::Date::new(st.day.y, st.day.m, 1);
     let start = first.week_start(st.cfg.general.week_starts_monday);
     ((first.days() - start.days()) as usize + first.month_len() as usize).div_ceil(7)
@@ -41,19 +38,27 @@ fn agenda_height(st: &State) -> f32 {
 pub fn size(st: &State, ctx: Ctx) -> (f32, f32) {
     let h = &st.cfg.home;
     let mut y = PAD + 50.0 + 12.0;
-    if h.media && st.track.is_some() {
-        y += 116.0 + 10.0;
-    }
     if h.timer {
         y += 52.0 + 10.0;
-    }
-    if tab(st).is_some() {
-        y += 36.0 + 10.0 + LIST + 10.0;
     }
     if h.calendar {
         y += 34.0 + 22.0 + weeks(st) as f32 * 40.0 + 8.0 + agenda_height(st) + 8.0 + 40.0 + PAD - 4.0;
     }
     (W, y.min(ctx.h - 24.0))
+}
+
+/// Whether there is a song to show, and lists.
+fn parts(st: &State) -> (bool, bool) {
+    (st.cfg.home.media && st.track.is_some(), tab(st).is_some())
+}
+pub fn media_size(st: &State, ctx: Ctx) -> (f32, f32) {
+    let y = match parts(st) {
+        (true, true) => 116.0 + 10.0 + 46.0 + LIST,
+        (true, false) => 116.0,
+        (false, true) => 46.0 + LIST,
+        (false, false) => 120.0,
+    };
+    (W, (y + 2.0 * PAD).min(ctx.h - 24.0))
 }
 
 pub fn draw(ui: &mut Ui) {
@@ -78,13 +83,24 @@ pub fn draw(ui: &mut Ui) {
     ui.text(&greeting(st), rect(head.x, head.y + 2.0, head.w, 26.0), 19.0, 600, c.text);
     ui.text(&capital(&long_date(st.today())), rect(head.x, head.y + 28.0, head.w, 18.0), 12.5, 400, c.dim);
 
-    if h.media && st.track.is_some() {
-        media(ui, a.cut_top(116.0));
-        a.cut_top(10.0);
-    }
     if h.timer {
         timer(ui, a.cut_top(52.0));
         a.cut_top(10.0);
+    }
+    if h.calendar {
+        calendar(ui, a);
+    }
+}
+
+pub fn draw_media(ui: &mut Ui) {
+    let st = ui.st;
+    let mut a = ui.p.area().inset(PAD, PAD);
+    let (song, lists) = parts(st);
+    if song {
+        media(ui, a.cut_top(116.0));
+        a.cut_top(10.0);
+    } else if !lists {
+        ui.empty(a, g::PLAY, tr("Nothing here yet"), "");
     }
     if let Some(on) = tab(st) {
         let items: Vec<_> = tabs(st)
@@ -99,9 +115,13 @@ pub fn draw(ui: &mut Ui) {
             })
             .collect();
         ui.segments(a.cut_top(36.0), &items);
+        for s in &mut ui.out.spots {
+            if let Act::Tab(t) = s.act {
+                s.alt = Act::Open(What::Menu(Menu::List(t)));
+            }
+        }
         a.cut_top(10.0);
         let mut list = a.cut_top(LIST);
-        a.cut_top(10.0);
         if on == Tab::Todo {
             ui.field(list.cut_bottom(36.0), Field::Todo, tr("Add a to-do"), Some(g::ADD), 13.0);
             list.cut_bottom(6.0);
@@ -122,9 +142,6 @@ pub fn draw(ui: &mut Ui) {
             let extra = if on == Tab::Todo { 0.0 } else { 34.0 };
             ui.out.body = Some((list, rows as f32 * row_height(on) + extra));
         }
-    }
-    if h.calendar {
-        calendar(ui, a);
     }
 }
 
@@ -356,20 +373,15 @@ fn calendar(ui: &mut Ui, mut a: Rect) {
     let monday = st.cfg.general.week_starts_monday;
     let today = st.today();
     let mut head = a.cut_top(34.0);
-    let step = |n: i64| Act::Day(if st.month { st.day.add_months(n as i32) } else { st.day.add(n * 7) });
+    let step = |n: i32| Act::Day(st.day.add_months(n));
     ui.icon_button(head.cut_right(30.0).center(28.0, 28.0), g::RIGHT, tr("Later"), step(1));
     ui.icon_button(head.cut_right(30.0).center(28.0, 28.0), g::LEFT, tr("Earlier"), step(-1));
     if st.day != today {
         ui.button(head.cut_right(68.0).inset(2.0, 3.0), None, tr("Today"), Kind::Normal, Act::Day(today));
     }
-    let title = smooth_core::i18n::month_year(st.day);
-    let w = ui.p.measure(&title, 14.0, 600) + 34.0;
-    let mut t = head.cut_left(w);
-    ui.spot(t.inset(-4.0, 3.0), tr("Whole month"), 9.0, Act::Month).role = Role::Toggle(st.month);
-    ui.p.icon(if st.month { g::DOWN } else { g::UP }, t.cut_right(20.0), 10.0, c.dim);
-    ui.text(&title, t, 14.0, 600, c.text);
+    ui.text(&smooth_core::i18n::month_year(st.day), head, 14.0, 600, c.text);
 
-    let first = if st.month { smooth_core::date::Date::new(st.day.y, st.day.m, 1) } else { st.day }.week_start(monday);
+    let first = smooth_core::date::Date::new(st.day.y, st.day.m, 1).week_start(monday);
     let names = a.cut_top(22.0).columns(7, 4.0);
     for (i, r) in names.into_iter().enumerate() {
         ui.center(weekday_short(first.add(i as i64).weekday()).trim_end_matches('.'), r, 11.5, 400, c.faint);
@@ -386,7 +398,7 @@ fn calendar(ui: &mut Ui, mut a: Rect) {
             }
             let col = if on {
                 c.on_accent
-            } else if st.month && d.m != st.day.m {
+            } else if d.m != st.day.m {
                 c.faint
             } else {
                 c.text
