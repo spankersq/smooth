@@ -207,11 +207,34 @@ pub struct Bar {
     pub hidden_apps: Vec<String>,
     pub icons: BTreeMap<String, String>,
     pub start_pins: Option<Vec<String>>,
+    /// Files kept at the top of the menu of an app, by its id.
+    pub file_pins: BTreeMap<String, Vec<String>>,
+    /// Files taken off those menus, and when. One that is saved again after that comes back.
+    pub files_off: BTreeMap<String, i64>,
     /// Persistent notification icon identities, in the order they were pinned.
     pub tray_pins: Vec<String>,
 }
 
 impl Bar {
+    /// Keep a file at the top of the menu of an app, or no longer.
+    pub fn toggle_file_pin(&mut self, app: &str, path: &str) {
+        self.files_off.remove(path);
+        let list = self.file_pins.entry(app.to_owned()).or_default();
+        let had = list.len();
+        list.retain(|p| p != path);
+        if list.len() == had {
+            list.push(path.to_owned());
+        } else if list.is_empty() {
+            self.file_pins.remove(app);
+        }
+    }
+    /// Take a file off the menu of an app. The file itself stays where it is.
+    pub fn take_file_off(&mut self, app: &str, path: &str, now: i64) {
+        if self.file_pins.get(app).is_some_and(|l| l.iter().any(|p| p == path)) {
+            self.toggle_file_pin(app, path);
+        }
+        self.files_off.insert(path.to_owned(), now);
+    }
     pub fn toggle_tray_pin(&mut self, key: &str) {
         if self.tray_pins.iter().any(|k| k == key) {
             self.tray_pins.retain(|k| k != key);
@@ -372,6 +395,8 @@ impl Default for Bar {
             hidden_apps: vec![],
             icons: BTreeMap::new(),
             start_pins: None,
+            file_pins: BTreeMap::new(),
+            files_off: BTreeMap::new(),
             tray_pins: vec![],
         }
     }
@@ -537,6 +562,22 @@ mod tests {
         c.bar.toggle_tray_pin("app:chat:1");
         assert_eq!(c.bar.order.last(), Some(&Island::Tray));
         assert_eq!(c.bar.order.iter().filter(|i| **i == Island::Tray).count(), 1);
+    }
+    #[test]
+    fn files_are_kept_on_a_menu_or_taken_off() {
+        let mut c = Config::default();
+        let (a, b) = (r"C:\Work\a b.psd", r"C:\Work\b.psd");
+        c.bar.toggle_file_pin("ps", a);
+        c.bar.toggle_file_pin("ps", b);
+        assert_eq!(c.bar.file_pins["ps"], [a, b]);
+        c.bar.take_file_off("ps", a, 5);
+        assert_eq!((c.bar.file_pins["ps"].as_slice(), c.bar.files_off[a]), ([b.to_string()].as_slice(), 5));
+        assert_eq!(Config::parse(&toml::to_string_pretty(&c).unwrap()), c);
+        c.bar.toggle_file_pin("ps", a);
+        c.bar.toggle_file_pin("ps", b);
+        assert!(c.bar.files_off.is_empty() && c.bar.file_pins["ps"] == [a]);
+        c.bar.toggle_file_pin("ps", a);
+        assert!(c.bar.file_pins.is_empty());
     }
     #[test]
     fn older_tray_pins_are_taken_over_once() {

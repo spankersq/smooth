@@ -552,3 +552,5 @@ km/h = км/ч
 20 s = 20 с
 Auto = Авто
 Keyboard language = Язык клавиатуры
+Pin to this list = Закрепить в этом списке
+Remove from this list = Убрать из этого списка

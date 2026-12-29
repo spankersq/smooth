@@ -132,10 +132,14 @@ pub struct Copied {
 }
 
 /// Load an app's Jump List recent files away from the UI thread.
-pub fn jump_list(link: &Link, id: String, aumid: String, exe: String) {
+/// `off`: files the user took off the menu, and when.
+pub fn jump_list(link: &Link, id: String, aumid: String, exe: String, off: std::collections::BTreeMap<String, i64>) {
     let link = link.clone();
     thread("jumplist", move || {
-        let items = os::apps::jump_list(&aumid, &exe, 6);
+        let mut items = os::apps::jump_list(&aumid, &exe, 6 + off.len());
+        let saved = |p: &str| std::fs::metadata(p).ok()?.modified().ok()?.duration_since(std::time::UNIX_EPOCH).ok().map(|d| d.as_secs() as i64);
+        items.retain(|f| off.get(&f.1).is_none_or(|t| saved(&f.1).is_some_and(|s| s > *t)));
+        items.truncate(6);
         link.send(Msg::JumpList(id, items));
     });
 }

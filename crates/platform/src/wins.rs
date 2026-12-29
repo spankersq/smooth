@@ -201,6 +201,21 @@ pub fn pid(h: HWND) -> u32 {
 pub fn exists(h: isize) -> bool {
     unsafe { IsWindow(Some(hwnd(h))).as_bool() }
 }
+/// Show a window through all others while it is pointed at, or stop that. `above` is ours and stays in front.
+/// Not in the documentation, but what the previews of the taskbar do. Without it nothing happens.
+pub fn peek(h: isize, above: isize, on: bool) {
+    use windows::Win32::System::LibraryLoader::{GetModuleHandleW, GetProcAddress};
+    type Preview = unsafe extern "system" fn(BOOL, HWND, HWND, u32, *mut std::ffi::c_void) -> HRESULT;
+    /// Asked for by a preview on the taskbar.
+    const TASKBAR: u32 = 3;
+    unsafe {
+        let Ok(dwm) = GetModuleHandleW(w!("dwmapi.dll")) else { return };
+        let Some(f) = GetProcAddress(dwm, PCSTR(113 as _)) else { return };
+        let f = std::mem::transmute::<unsafe extern "system" fn() -> isize, Preview>(f);
+        let _ = f(on.into(), hwnd(h), hwnd(above), TASKBAR, std::ptr::null_mut());
+    }
+}
+
 pub fn activate(h: isize) {
     unsafe {
         let w = hwnd(h);

@@ -64,6 +64,8 @@ pub enum Menu {
     /// Asks first: many uninstallers do not.
     Uninstall(String),
     File(String),
+    /// A file on the menu of an app: the app and the path.
+    AppFile(String, String),
     Bar,
     Power,
     Langs,
@@ -218,6 +220,9 @@ pub enum Act {
     Plan(u128),
     Tray(usize),
     TrayMenu(usize),
+    /// Keep a file at the top of the menu of an app, or take it off. The app and the path.
+    FilePin(String, String),
+    FileOff(String, String),
     Lang(isize),
     Wallpaper(String),
     ScreenDay(i64),
@@ -359,6 +364,9 @@ pub struct State {
 
     pub apps: Vec<os::apps::App>,
     pub wins: Vec<os::wins::Win>,
+    /// When each app was last in front, and when we started: older notifications are not unread.
+    pub read_at: HashMap<String, i64>,
+    pub since: i64,
     /// Live windows in stable open order (new/reopened windows go to the end).
     pub win_order: Vec<isize>,
     /// Window → app id.
@@ -458,6 +466,8 @@ impl State {
             user: String::new(),
             apps: vec![],
             wins: vec![],
+            read_at: Default::default(),
+            since: 0,
             win_order: vec![],
             owner: Default::default(),
             names: Default::default(),
@@ -672,23 +682,22 @@ impl State {
     pub fn unread(&self) -> usize {
         self.notes.len()
     }
-    /// Unread Windows toast notifications belonging to this app (handles Discord/Squirrel AUMIDs too).
+    /// What an app has said since anyone last looked at it. Windows keeps notifications for days, so what is in its list
+    /// says nothing about what is unread. Knows the names Discord and other Squirrel apps use too.
     pub fn note_count(&self, app_id: &str) -> usize {
+        if self.owner.get(&self.active).is_some_and(|o| o == app_id) {
+            return 0;
+        }
+        let since = self.read_at.get(app_id).copied().unwrap_or(0).max(self.since);
         let name = self.app_name(app_id).to_lowercase();
         let target_exe = self.app(app_id).map(|a| a.target.to_lowercase()).unwrap_or_default();
         self.notes
             .iter()
+            .filter(|n| n.at > since)
             .filter(|n| {
-                if self.sender(n) == app_id {
-                    return true;
-                }
-                if name.len() >= 4 && n.app.eq_ignore_ascii_case(&name) {
-                    return true;
-                }
-                if name.len() >= 4 && n.aumid.to_lowercase().contains(&name) {
-                    return true;
-                }
-                !target_exe.is_empty() && n.aumid.eq_ignore_ascii_case(&target_exe)
+                self.sender(n) == app_id
+                    || name.len() >= 4 && (n.app.eq_ignore_ascii_case(&name) || n.aumid.to_lowercase().split(|c: char| !c.is_alphanumeric()).any(|part| part == name))
+                    || !target_exe.is_empty() && n.aumid.eq_ignore_ascii_case(&target_exe)
             })
             .count()
     }
@@ -697,6 +706,20 @@ impl State {
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[test]
+    fn only_what_came_since_an_app_was_last_seen_is_unread() {
+        let mut st = State::new(Config::default(), os::util::SystemLook { dark: true, transparency: true, animations: true, h24: true, language: "en", accent: None });
+        st.since = 100;
+        st.names.insert("chat".into(), "Chatter".into());
+        let note = |id, aumid: &str, at| os::notify::Note { id, app: String::new(), aumid: aumid.into(), title: "x".into(), body: String::new(), at, face: None, link: None };
+        st.notes = vec![note(1, "chat", 50), note(2, "chat", 150), note(3, "com.squirrel.Chatter.Chatter", 160), note(4, "com.chatterbox", 170)];
+        assert_eq!(st.note_count("chat"), 2, "not the one from before, nor the one of another app");
+        st.read_at.insert("chat".into(), 155);
+        assert_eq!(st.note_count("chat"), 1);
+        st.owner.insert(7, "chat".into());
+        st.active = 7;
+        assert_eq!(st.note_count("chat"), 0, "it is in front");
+    }
     #[test]
     fn a_second_screen_shows_what_is_on_it() {
         let mut st = State::new(Config::default(), os::util::SystemLook { dark: true, transparency: true, animations: true, h24: true, language: "en", accent: None });

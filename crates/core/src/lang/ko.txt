@@ -554,3 +554,5 @@ km/h = km/h
 20 s = 20초
 Auto = 자동
 Keyboard language = 키보드 언어
+Pin to this list = 이 목록에 고정
+Remove from this list = 이 목록에서 제거

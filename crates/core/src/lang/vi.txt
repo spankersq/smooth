@@ -556,3 +556,5 @@ km/h = km/h
 20 s = 20 giây
 Auto = Tự động
 Keyboard language = Ngôn ngữ bàn phím
+Pin to this list = Ghim vào danh sách này
+Remove from this list = Xóa khỏi danh sách này

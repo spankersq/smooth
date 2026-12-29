@@ -553,3 +553,5 @@ km/h = km/h
 20 s = 20 s
 Auto = Auto
 Keyboard language = Langue du clavier
+Pin to this list = Épingler à cette liste
+Remove from this list = Retirer de cette liste

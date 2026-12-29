@@ -133,6 +133,7 @@ impl App {
             }
             Act::ShowDesktop => self.show_desktop(),
             Act::CloseWindow(h) => {
+                self.peek(None);
                 wins::close(h);
                 self.st.wins.retain(|x| x.hwnd != h);
                 self.st.switch.retain(|x| *x != h);
@@ -343,6 +344,13 @@ impl App {
                 self.tray_icon(i, at, if again { tray::Click::Double } else { tray::Click::Left });
             }
             Act::TrayMenu(i) => self.tray_icon(i, at, tray::Click::Right),
+            Act::FilePin(app, path) => self.set(|c| c.bar.toggle_file_pin(&app, &path)),
+            Act::FileOff(app, path) => {
+                if let Some(l) = self.st.jump_lists.get_mut(&app) {
+                    l.retain(|f| f.1 != path);
+                }
+                self.set(|c| c.bar.take_file_off(&app, &path, util::now()));
+            }
             Act::Lang(hkl) => {
                 let target = self.before();
                 smooth_platform::langs::switch(target, hkl);

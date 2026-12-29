@@ -555,3 +555,5 @@ km/h = km/h
 20 s = 20 sn
 Auto = Otomatik
 Keyboard language = Klavye dili
+Pin to this list = Bu listeye sabitle
+Remove from this list = Bu listeden kaldır

@@ -136,6 +136,8 @@ pub struct Sprite {
     pub draw: Drawn,
     /// Grows when the pointer comes near.
     pub magnify: bool,
+    /// The key of a sprite declared before this one, which it is stuck to: it moves and grows with it.
+    pub on: Option<String>,
 }
 #[derive(Clone)]
 pub enum Drawn {

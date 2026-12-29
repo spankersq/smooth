@@ -48,6 +48,8 @@ pub enum Tick {
     Tip,
     /// The pointer left a preview.
     Unhover,
+    /// The pointer has rested on the picture of a window, or has left it.
+    Peek,
     /// Nothing has come of what was started.
     Passing,
     /// Put what was chosen where the user was writing.
@@ -231,6 +233,8 @@ pub struct App {
     apps_again: Vec<u64>,
     /// About updates, from one run to the next.
     memory: Memory,
+    /// The window that is shown through all others, and ours that stays above it.
+    pub peeking: Option<(isize, isize)>,
     /// The pins the order of the apps was made for.
     pins_were: Vec<String>,
     /// Previous snapshot of Windows' Taskband pins, to detect newly pinned apps.
@@ -263,6 +267,7 @@ impl App {
         st.stash = store::load(&file("stash.json"));
         st.screen = store::load(&file("screen.json"));
         st.battery = power::battery();
+        st.since = util::now();
         st.langs = os::langs::list();
         st.lang = os::langs::current(0);
         st.claude_ready = crate::install::claude_ready();
@@ -333,6 +338,7 @@ impl App {
             apps_at: None,
             apps_again: vec![],
             memory: store::load(&crate::update::memory_file()),
+            peeking: None,
             pins_were: vec![],
             last_taskbar_pins: vec![],
             quit: false,
@@ -617,6 +623,7 @@ impl App {
             }
             Tick::Cover => taskbar::cover_again(),
             Tick::Tip => self.show_tip(),
+            Tick::Peek => self.peek(self.pointed_window()),
             Tick::Unhover => {
                 if self.soft {
                     self.close(false);
@@ -919,9 +926,15 @@ impl App {
         }
         if self.st.active != h {
             self.screen_time();
+            // Whatever the two of them had to say has been seen.
+            for w in [self.st.active, h] {
+                if let Some(id) = self.st.owner.get(&w).cloned() {
+                    self.st.read_at.insert(id, util::now());
+                }
+            }
             self.st.active = h;
             self.st.attention.remove(&h);
-            self.dirty |= topic::APPS;
+            self.dirty |= topic::APPS | topic::NOTES;
         }
         let lang = os::langs::current(h);
         if lang != 0 && lang != self.st.lang {
@@ -1666,6 +1679,7 @@ impl App {
 
     /// Open a panel. `from`: what it belongs to; found out when not given.
     pub fn open(&mut self, what: What, monitor: Option<isize>, from: Option<Rect>) {
+        self.peek(None);
         self.clear_tray_menu();
         self.close_menu();
         self.cancel(Tick::Unhover);
@@ -1732,6 +1746,7 @@ impl App {
     }
     /// Open by pointing: no keyboard, and it leaves with the pointer.
     pub fn open_soft(&mut self, what: What, monitor: isize, from: Rect) {
+        self.peek(None);
         self.shown.panel = Some(Panel { what, monitor, from });
         self.shown.tip = None;
         self.soft = true;
@@ -1795,6 +1810,7 @@ impl App {
     }
     /// Close what is open. `back`: return the keyboard to whoever had it.
     pub fn close(&mut self, back: bool) {
+        self.peek(None);
         self.clear_tray_menu();
         self.close_menu();
         self.shown.tip = None;
@@ -1843,7 +1859,7 @@ impl App {
         if let What::Menu(Menu::App(ref id)) = what {
             let aumid = if id.contains(":\\") { String::new() } else { id.clone() };
             let exe = self.st.app(id).map(|a| a.target.clone()).filter(|t| !t.is_empty()).unwrap_or_else(|| if id.contains(":\\") { id.clone() } else { String::new() });
-            jobs::jump_list(&self.link, id.clone(), aumid, exe);
+            jobs::jump_list(&self.link, id.clone(), aumid, exe, self.st.cfg.bar.files_off.clone());
         }
         self.clear_tray_menu();
         self.shown.tip = None;
@@ -2268,6 +2284,7 @@ impl App {
         self.quit = true;
     }
     fn leave(&mut self) {
+        self.peek(None);
         self.screen_time();
         self.save();
         audio::stop_listening();

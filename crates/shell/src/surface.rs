@@ -451,7 +451,12 @@ impl Page {
         let first = self.sprites.is_empty();
         let mut old = std::mem::take(&mut self.sprites);
         for s in &list {
-            let r = px(s.r, k);
+            let mut r = px(s.r, k);
+            // What is stuck to another picture is placed inside of that.
+            let host = s.on.as_ref().and_then(|on| self.sprites.get(on)).and_then(|l| Some((l.pic.as_ref()?.1.visual.Children().ok()?, px(l.sprite.r, k))));
+            if let Some((_, h)) = &host {
+                r = r.offset(-h.x, -h.y);
+            }
             let was = old.remove(&s.key);
             let fresh = was.is_none();
             let mut live = was.unwrap_or(Live { sprite: s.clone(), pic: None, dot: None });
@@ -474,13 +479,13 @@ impl Page {
                     if live.pic.is_none() {
                         let (holder, l) = (cx.gfx.compositor.CreateContainerVisual()?, cx.gfx.layer()?);
                         holder.Children()?.InsertAtTop(&l.visual)?;
-                        kids.InsertAtTop(&holder)?;
+                        host.as_ref().map_or(&kids, |h| &h.0).InsertAtTop(&holder)?;
                         live.pic = Some((holder, l));
                     }
                     let (holder, l) = live.pic.as_ref().unwrap();
                     if fresh || changed || l.stale() {
                         // Twice the pixels where the picture may grow.
-                        let more = if s.magnify { 2.0 } else { 1.0 };
+                        let more = if s.magnify || s.on.is_some() { 2.0 } else { 1.0 };
                         l.paint(s.r.w, s.r.h, k * more, |p| {
                             let a = p.area();
                             draw_sprite(p, &cx.st.pal, &s.draw, a)
@@ -514,6 +519,14 @@ impl Page {
         }
         let out = cx.motion.popover();
         for (_, l) in old {
+            // It goes with what it is stuck to, or leaves that one.
+            let host = match &l.sprite.on {
+                Some(on) => match self.sprites.get(on).and_then(|h| h.pic.as_ref()) {
+                    Some((_, h)) => h.visual.cast()?,
+                    None => continue,
+                },
+                None => self.above.clone(),
+            };
             let v: Visual = match (&l.pic, &l.dot) {
                 (Some((holder, l)), _) => {
                     zoom(&l.visual, None, 0.4, out)?;
@@ -523,7 +536,7 @@ impl Page {
                 _ => continue,
             };
             fade(&v, None, 0.0, out, Duration::ZERO)?;
-            self.gone.push((self.above.clone(), v, Instant::now() + out));
+            self.gone.push((host, v, Instant::now() + out));
         }
         self.out.sprites = list;
         Ok(())

@@ -555,3 +555,5 @@ km/h = km/h
 20 s = 20 秒
 Auto = 自動
 Keyboard language = キーボードの言語
+Pin to this list = このリストにピン留め
+Remove from this list = このリストから削除

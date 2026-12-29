@@ -553,3 +553,5 @@ km/h = km/h
 20 s = 20 mp
 Auto = Auto
 Keyboard language = Billentyűzet nyelve
+Pin to this list = Rögzítés ebben a listában
+Remove from this list = Eltávolítás ebből a listából

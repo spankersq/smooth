@@ -289,6 +289,39 @@ impl App {
             }
         }
         self.previews(hit, spot.map(|s| (s.act, s.tip)));
+        match (self.pointed_window(), self.peeking) {
+            (a, b) if a == b => self.cancel(Tick::Peek),
+            // From one picture to the next without waiting.
+            (a @ Some(_), Some(_)) => self.peek(a),
+            (Some(_), None) => self.later(Tick::Peek, 350),
+            // Long enough to cross the gap between two of them.
+            (None, _) => self.later(Tick::Peek, 100),
+        }
+    }
+    /// The window whose picture the pointer is on, among those of an app, and our window there.
+    pub fn pointed_window(&self) -> Option<(isize, isize)> {
+        let (win, Slot::Pop, Some(place)) = self.hover? else { return None };
+        if !matches!(self.panel(), Some(What::Windows(_))) || self.shown.menu.is_some() {
+            return None;
+        }
+        match self.screens[self.index(win)?].spot(Slot::Pop, place)?.0.act {
+            Act::Window(h) | Act::CloseWindow(h) if wins::exists(h) => Some((h, win)),
+            _ => None,
+        }
+    }
+    /// Show a window through all others, or none.
+    pub fn peek(&mut self, to: Option<(isize, isize)>) {
+        self.cancel(Tick::Peek);
+        if self.peeking == to {
+            return;
+        }
+        if let (Some((h, ours)), None) = (self.peeking, to) {
+            wins::peek(h, ours, false);
+        }
+        if let Some((h, ours)) = to {
+            wins::peek(h, ours, true);
+        }
+        self.peeking = to;
     }
 
     /// Tooltips, and pictures of an app's windows when pointing at it.
@@ -319,7 +352,7 @@ impl App {
         } else if self.shown.panel.is_none() && matches!(spot, Some((Act::Open(What::Shot), _))) {
             // Long enough for a pointer that only passes by.
             self.after(Tick::Tip, 140);
-        } else if windows.is_some() && self.shown.panel.is_none() || windows.is_none() && spot.is_some_and(|s| s.1.is_some()) {
+        } else if windows.is_some() && (self.shown.panel.is_none() || matches!(self.panel(), Some(What::Windows(a)) if windows.as_ref() != Some(a))) || windows.is_none() && spot.is_some_and(|s| s.1.is_some()) {
             self.after(Tick::Tip, rest);
         }
     }
@@ -340,7 +373,7 @@ impl App {
         let mon = self.screens[n].m.id;
         if let (Act::App(id), Slot::Bar(_)) = (&s.act, slot) {
             if self.st.tasks.iter().any(|t| t.id == *id && !t.windows.is_empty()) {
-                if self.soft || self.shown.panel.is_none() {
+                if self.soft || self.shown.panel.is_none() || matches!(self.panel(), Some(What::Windows(a)) if a != id) {
                     self.open_soft(What::Windows(id.clone()), mon, r);
                 }
                 return;
