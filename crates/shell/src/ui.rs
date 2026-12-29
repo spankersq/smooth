@@ -37,6 +37,7 @@ pub mod g {
     pub const RIGHT: char = '\u{E76C}';
     pub const LEFT: char = '\u{E76B}';
     pub const DOWN: char = '\u{E70D}';
+    pub const UP: char = '\u{E70E}';
     pub const BACK: char = '\u{E72B}';
     pub const FOLDER: char = '\u{E8B7}';
     pub const FILE: char = '\u{E8A5}';
@@ -120,6 +121,8 @@ pub struct Spot {
     pub take: Option<u64>,
     /// A tray icon key that can be dragged down from Quick Settings to pin onto the bar.
     pub tray_drag: Option<String>,
+    /// A pinned Start menu app id that can be dragged to reorder.
+    pub start_drag: Option<String>,
     /// The sprite that gives way when this is pressed.
     pub pic: Option<String>,
 }
@@ -139,6 +142,8 @@ pub enum Drawn {
     /// Name to take a letter from while there is no icon.
     Letter(String),
     Dot(Color),
+    /// Notification count badge on an app icon.
+    Badge(usize),
     /// The mark of Start.
     Mark,
 }
@@ -148,6 +153,7 @@ impl PartialEq for Drawn {
             (Drawn::Icon(a, x), Drawn::Icon(b, y)) => Rc::ptr_eq(a, b) && x == y,
             (Drawn::Letter(a), Drawn::Letter(b)) => a == b,
             (Drawn::Dot(a), Drawn::Dot(b)) => a == b,
+            (Drawn::Badge(a), Drawn::Badge(b)) => a == b,
             (Drawn::Mark, Drawn::Mark) => true,
             _ => false,
         }
@@ -237,6 +243,7 @@ impl<'a, 'p> Ui<'a, 'p> {
             drag: None,
             take: None,
             tray_drag: None,
+            start_drag: None,
             pic: None,
         });
         self.out.spots.last_mut().unwrap()
@@ -394,6 +401,12 @@ pub fn draw_sprite(p: &Painter, c: &Palette, d: &Drawn, r: Rect) {
         Drawn::Icon(b, o) => p.image_fit(b, r, *o),
         Drawn::Letter(n) => letter(p, c, n, r),
         Drawn::Dot(col) => p.fill(r, r.h / 2.0, *col),
+        Drawn::Badge(n) => {
+            let col = smooth_core::color::rgb(0xe5484d);
+            p.fill(r, r.h / 2.0, col);
+            let label = if *n > 99 { "99+".into() } else { n.to_string() };
+            p.text(&label, r, Ui::style((r.h * 0.62).clamp(8.5, 10.5), 700, Color::WHITE, Align::Center));
+        }
         // Four drops around a point.
         Drawn::Mark => {
             for (dx, dy) in [(-1.0, -1.0), (1.0, -1.0), (-1.0, 1.0), (1.0, 1.0)] {

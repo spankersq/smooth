@@ -4,17 +4,18 @@ use crate::ui::*;
 use smooth_core::i18n::tr;
 use smooth_core::rect;
 
-const PAD: f32 = 12.0;
-const HEAD: f32 = 26.0;
+const PAD: f32 = 14.0;
+const HEAD: f32 = 28.0;
 
 /// Columns and tile size for `n` windows on this screen.
 fn grid(n: usize, ctx: Ctx) -> (usize, f32, f32) {
     let n = n.max(1);
     let room = (ctx.w * 0.88 - 2.0 * PAD, ctx.h * 0.74 - 2.0 * PAD);
-    let tile = |cols: usize| (room.0 / cols as f32).min(242.0).min((room.1 / n.div_ceil(cols) as f32 - HEAD) * 1.6);
-    // Fit as many compact tiles per row as the screen allows (up to 6 at full size on 1080p), balanced across rows.
-    let most = (1..=n.min(12)).map(tile).fold(0.0, f32::max);
-    let cols = (1..=n.min(12)).filter(|c| tile(*c) > most - 0.5).min_by_key(|c| (n.div_ceil(*c), *c)).unwrap_or(1);
+    let tile = |cols: usize| (room.0 / cols as f32).min(340.0).min((room.1 / n.div_ceil(cols) as f32 - HEAD) * 1.6);
+    // Max 6 big, crisp previews per row (looks great on 1440p and 1080p), balanced across rows.
+    let cap = n.min(6);
+    let most = (1..=cap).map(tile).fold(0.0, f32::max);
+    let cols = (1..=cap).filter(|c| tile(*c) > most - 0.5).min_by_key(|c| (n.div_ceil(*c), *c)).unwrap_or(1);
     (cols, most, most / 1.6 + HEAD)
 }
 
@@ -60,10 +61,10 @@ pub fn draw(ui: &mut Ui) {
             ui.center(&(i + 1).to_string(), t.cut_right(16.0), 10.5, 600, c.faint);
         }
         ui.text(&win.title, t, 11.5, if on { 600 } else { 400 }, if on { c.text } else { c.dim });
-        let shot = rect(r.x + 6.0, r.y + 24.0, r.w - 12.0, r.h - 30.0);
+        let shot = rect(r.x + 6.0, r.y + 26.0, r.w - 12.0, r.h - 32.0);
         ui.p.fill(shot, 10.0, c.card);
         if win.minimized {
-            ui.picture(&IconRef::App(id), shot.center(36.0, 36.0));
+            ui.picture(&IconRef::App(id), shot.center(44.0, 44.0));
         } else {
             ui.out.thumbs.push((*hwnd, shot));
         }
@@ -87,9 +88,9 @@ mod tests {
 
     #[test]
     fn wide_rather_than_tall() {
-        let ctx = Ctx { apps: 10, monitor: 1, w: 1920.0, h: 1080.0 };
+        let ctx = Ctx { apps: 10, monitor: 1, w: 2560.0, h: 1440.0 };
         let cols = |n| grid(n, ctx).0;
         assert_eq!((cols(1), cols(2), cols(3), cols(4)), (1, 2, 3, 4));
-        assert_eq!((cols(5), cols(6), cols(7), cols(8), cols(12), cols(14)), (5, 6, 4, 4, 6, 5));
+        assert_eq!((cols(5), cols(6), cols(7), cols(8), cols(12)), (5, 6, 4, 4, 6));
     }
 }

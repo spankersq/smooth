@@ -90,10 +90,14 @@ fn recent(st: &State) -> usize {
     }
 }
 
-fn tile(ui: &mut Ui, r: Rect, id: &str) {
+fn tile(ui: &mut Ui, r: Rect, id: &str, draggable: bool) {
     let name = ui.st.app_name(id);
     let q = r.inset(3.0, 2.0);
-    ui.spot(q, &name, 14.0, Act::Launch(id.into())).alt = Act::Open(What::Menu(Menu::StartApp(id.into())));
+    let s = ui.spot(q, &name, 14.0, Act::Launch(id.into()));
+    s.alt = Act::Open(What::Menu(Menu::StartApp(id.into())));
+    if draggable {
+        s.start_drag = Some(id.into());
+    }
     let key = ui.st.cfg.bar.icons.get(id).map_or(id, |s| s.as_str());
     ui.picture(&IconRef::App(key.into()), rect(q.cx() - 16.0, q.y + 8.0, 32.0, 32.0));
     ui.center(&name, rect(q.x + 3.0, q.bottom() - 22.0, q.w - 6.0, 18.0), 11.0, 400, ui.c.text);
@@ -109,7 +113,7 @@ pub fn body(ui: &mut Ui) {
     }
     for row in pins.chunks(COLS) {
         for (id, r) in row.iter().zip(a.cut_top(TILE).columns(COLS, 0.0)) {
-            tile(ui, r, id);
+            tile(ui, r, id, true);
         }
     }
     if recent(st) > 0 {
@@ -131,7 +135,7 @@ pub fn body(ui: &mut Ui) {
     }
     for row in listed(st).chunks(COLS) {
         for (app, r) in row.iter().zip(a.cut_top(TILE).columns(COLS, 0.0)) {
-            tile(ui, r, &app.id);
+            tile(ui, r, &app.id, false);
         }
     }
 }

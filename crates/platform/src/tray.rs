@@ -160,6 +160,7 @@ fn forward(m: u32, w: WPARAM, l: LPARAM) -> LRESULT {
 }
 
 const RAISE: usize = 1;
+const RETRY_BROADCAST: usize = 2;
 
 unsafe extern "system" fn proc(h: HWND, m: u32, w: WPARAM, l: LPARAM) -> LRESULT {
     unsafe {
@@ -194,6 +195,12 @@ unsafe extern "system" fn proc(h: HWND, m: u32, w: WPARAM, l: LPARAM) -> LRESULT
                 }
                 ok
             }
+            WM_TIMER if w.0 == RETRY_BROADCAST => {
+                let _ = KillTimer(Some(h), RETRY_BROADCAST);
+                let _ = SetWindowPos(h, Some(HWND_TOPMOST), 0, 0, 0, 0, SWP_NOMOVE | SWP_NOSIZE | SWP_NOACTIVATE);
+                let _ = SendNotifyMessageW(HWND_BROADCAST, RegisterWindowMessageW(w!("TaskbarCreated")), WPARAM(0), LPARAM(0));
+                LRESULT(0)
+            }
             WM_TIMER => {
                 // Explorer raises its own window now and then; whoever is in front gets the icons.
                 if FindWindowW(w!("Shell_TrayWnd"), None).is_ok_and(|f| f != h) {
@@ -202,7 +209,7 @@ unsafe extern "system" fn proc(h: HWND, m: u32, w: WPARAM, l: LPARAM) -> LRESULT
                 let dead = HOST.with_borrow_mut(|host| {
                     let host = host.as_mut()?;
                     let n = host.icons.len();
-                    host.icons.retain(|i| IsWindow(Some(hwnd(i.hwnd))).as_bool());
+                    host.icons.retain(|i| i.hwnd == 0 || IsWindow(Some(hwnd(i.hwnd))).as_bool());
                     (n != host.icons.len()).then(|| (host.post.clone(), host.icons.clone()))
                 });
                 if let Some((p, i)) = dead {
@@ -243,6 +250,7 @@ pub fn start(post: Post<Event>) {
         let _ = SetWindowPos(h, Some(HWND_TOPMOST), 0, 0, 0, 0, SWP_NOMOVE | SWP_NOSIZE | SWP_NOACTIVATE);
         WINDOW.store(id(h), Relaxed);
         SetTimer(Some(h), RAISE, 2000, None);
+        SetTimer(Some(h), RETRY_BROADCAST, 1000, None);
         let _ = SendNotifyMessageW(HWND_BROADCAST, RegisterWindowMessageW(w!("TaskbarCreated")), WPARAM(0), LPARAM(0));
         let mut m = MSG::default();
         while GetMessageW(&mut m, None, 0, 0).as_bool() {

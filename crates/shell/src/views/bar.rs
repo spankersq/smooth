@@ -272,6 +272,14 @@ fn island(f: &mut Flow, st: &State, ctx: Ctx, i: Island) {
                 }
                 f.gap(2.0);
             }
+            if st.langs.len() > 1 {
+                let code = st.langs.iter().find(|l| l.hkl == st.lang).or_else(|| st.langs.first()).map_or("", |l| l.code.as_str());
+                if !code.is_empty() {
+                    chunk(f, tr("Keyboard language"), code.to_string(), Act::Open(What::Menu(Menu::Langs)), &mut |f| {
+                        f.text(code, 11.5, 600, c.text);
+                    });
+                }
+            }
             let now = format!("{}, {}", if st.net.name.is_empty() { tr("Not connected") } else { &st.net.name }, percent(st.sound.volume));
             chunk(f, tr("Quick settings"), now, Act::Toggle(What::Quick(Quick::Main)), &mut |f| {
                 if !st.in_use.microphone.is_empty() {
@@ -458,6 +466,12 @@ fn apps(f: &mut Flow, st: &State, ctx: Ctx) {
                 None => Drawn::Letter(name),
             };
             ui.out.sprites.push(Sprite { key: t.id.clone(), r: icon, draw, magnify: true });
+            let unread = st.note_count(&t.id);
+            if unread > 0 {
+                let w = if unread > 99 { 22.0 } else if unread > 9 { 18.0 } else { 14.0 };
+                let badge = rect(icon.right() - w * 0.55, icon.y - 4.0, w, 14.0);
+                ui.out.sprites.push(Sprite { key: format!("badge:{}", t.id), r: badge, draw: Drawn::Badge(unread), magnify: false });
+            }
             if !t.windows.is_empty() {
                 let w = if on {
                     16.0

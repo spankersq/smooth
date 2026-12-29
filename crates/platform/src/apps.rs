@@ -398,6 +398,146 @@ fn link_target(lnk: &str) -> Option<String> {
     }
 }
 
+/// Windows Jump List AppID hash (CRC-64/ECMA-182 over uppercase UTF-16LE bytes).
+fn appid_hash(s: &str) -> String {
+    const POLY: u64 = 0x92C6_4265_D321_39A4;
+    let mut crc = u64::MAX;
+    for u in s.to_uppercase().encode_utf16() {
+        for b in u.to_le_bytes() {
+            crc ^= b as u64;
+            for _ in 0..8 {
+                crc = if crc & 1 != 0 { (crc >> 1) ^ POLY } else { crc >> 1 };
+            }
+        }
+    }
+    format!("{crc:016x}")
+}
+
+fn read_jump_file(path: &Path) -> Vec<(String, String)> {
+    use windows::Win32::System::Com::StructuredStorage::*;
+    unsafe {
+        let Ok(stg): Result<IStorage> = StgOpenStorage(&HSTRING::from(path.as_os_str()), None, STGM_READ | STGM_SHARE_DENY_WRITE, None, 0) else {
+            return vec![];
+        };
+        let Ok(iter) = stg.EnumElements(None, None, None) else { return vec![] };
+        let mut found = vec![];
+        loop {
+            let mut stat = [STATSTG::default()];
+            let mut n = 0;
+            if iter.Next(&mut stat, Some(&mut n)).is_err() || n == 0 {
+                break;
+            }
+            let raw_name = stat[0].pwcsName;
+            let name = if raw_name.is_null() { String::new() } else { raw_name.to_string().unwrap_or_default() };
+            if !raw_name.is_null() {
+                CoTaskMemFree(Some(raw_name.0 as _));
+            }
+            if name.is_empty() || name.eq_ignore_ascii_case("DestList") || stat[0].r#type != STGTY_STREAM.0 as u32 {
+                continue;
+            }
+            let Ok(stream) = stg.OpenStream(&HSTRING::from(&name), None, STGM_READ | STGM_SHARE_EXCLUSIVE, 0) else { continue };
+            let Ok(link): Result<IShellLinkW> = CoCreateInstance(&ShellLink, None, CLSCTX_INPROC_SERVER) else { continue };
+            let Ok(persist): Result<IPersistStream> = link.cast() else { continue };
+            if persist.Load(&stream).is_err() {
+                continue;
+            }
+            let mut buf = [0u16; 520];
+            if link.GetPath(&mut buf, std::ptr::null_mut(), SLGP_RAWPATH.0 as u32).is_err() {
+                continue;
+            }
+            let target = crate::util::text(&buf);
+            if target.is_empty() || target.starts_with("\\\\") {
+                continue;
+            }
+            let p = Path::new(&target);
+            if p.is_file() {
+                let mtime = p.metadata().and_then(|m| m.modified()).ok();
+                let label = p.file_name().unwrap_or_default().to_string_lossy().into_owned();
+                found.push((mtime, label, target));
+            }
+        }
+        found.sort_by_key(|x| std::cmp::Reverse(x.0));
+        let mut out: Vec<(String, String)> = vec![];
+        for (_, label, target) in found {
+            if !out.iter().any(|o| o.1.eq_ignore_ascii_case(&target)) {
+                out.push((label, target));
+            }
+        }
+        out
+    }
+}
+
+/// Recently opened project/document files for an app (reads Windows AutomaticDestinations Jump Lists,
+/// with an extension-matched fallback in `Recent` for Adobe apps if the AppID hash differs).
+pub fn jump_list(aumid: &str, exe: &str, max: usize) -> Vec<(String, String)> {
+    let Some(app_data) = std::env::var_os("APPDATA") else { return vec![] };
+    let auto_dir = PathBuf::from(&app_data).join(r"Microsoft\Windows\Recent\AutomaticDestinations");
+    let mut keys = vec![];
+    if !aumid.is_empty() {
+        keys.push(aumid.to_string());
+    }
+    if !exe.is_empty() {
+        keys.push(exe.to_string());
+    }
+    let mut out: Vec<(String, String)> = vec![];
+    for k in &keys {
+        let f = auto_dir.join(format!("{}.automaticDestinations-ms", appid_hash(k)));
+        if f.is_file() {
+            for item in read_jump_file(&f) {
+                if !out.iter().any(|o| o.1.eq_ignore_ascii_case(&item.1)) {
+                    out.push(item);
+                }
+                if out.len() >= max {
+                    return out;
+                }
+            }
+        }
+    }
+    // Fallback for creative suites whose Jump List hash differs from our resolved exe/AUMID.
+    if out.is_empty() {
+        let low = format!("{} {}", aumid, exe).to_lowercase();
+        let exts: &[&str] = if low.contains("photoshop") {
+            &["psd", "psb", "psdt"]
+        } else if low.contains("premiere") {
+            &["prproj"]
+        } else if low.contains("afterfx") || low.contains("after effects") {
+            &["aep", "aet"]
+        } else if low.contains("illustrator") {
+            &["ai", "ait"]
+        } else if low.contains("indesign") {
+            &["indd", "indt"]
+        } else if low.contains("fl64") || low.contains("fl studio") {
+            &["flp"]
+        } else {
+            &[]
+        };
+        if !exts.is_empty() {
+            let dir = PathBuf::from(&app_data).join(r"Microsoft\Windows\Recent");
+            let mut v: Vec<_> = std::fs::read_dir(dir)
+                .into_iter()
+                .flatten()
+                .flatten()
+                .filter(|f| f.path().extension().is_some_and(|e| e == "lnk"))
+                .filter_map(|f| Some((f.metadata().ok()?.modified().ok()?, f.path())))
+                .collect();
+            v.sort_by_key(|x| std::cmp::Reverse(x.0));
+            for (_, p) in v.into_iter().take(120) {
+                if let Some(t) = link_target(&p.to_string_lossy()) {
+                    let tp = Path::new(&t);
+                    let ok = tp.extension().and_then(|e| e.to_str()).is_some_and(|e| exts.iter().any(|x| e.eq_ignore_ascii_case(x)));
+                    if ok && !t.starts_with("\\\\") && tp.is_file() && !out.iter().any(|o| o.1.eq_ignore_ascii_case(&t)) {
+                        out.push((tp.file_name().unwrap_or_default().to_string_lossy().into_owned(), t));
+                        if out.len() >= max {
+                            break;
+                        }
+                    }
+                }
+            }
+        }
+    }
+    out
+}
+
 /// Put a shortcut to a program in a folder.
 pub fn write_link(at: &Path, exe: &str, args: &str, about: &str) -> Result<()> {
     unsafe {

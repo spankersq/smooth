@@ -33,12 +33,15 @@ pub enum Grab {
         drag: Option<String>,
         take: Option<u64>,
         tray_drag: Option<String>,
+        start_drag: Option<String>,
     },
     /// The slider and its box, and whether it is one of the thick ones.
     Slide(Slide, Rect, bool),
     Text(Field, Slot),
     /// An app being moved along the bar.
     App(String, isize),
+    /// A pinned Start menu app being dragged to reorder.
+    StartApp(String),
     /// A tray icon being dragged out of Quick Settings to pin onto the Status island.
     Tray(String, f32),
     Island(Island),
@@ -123,6 +126,13 @@ impl App {
                     self.take_out(id, scale);
                 }
             }
+            Grab::Press { slot, place, x: px, y: py, start_drag: Some(key), button: Button::Left, .. } if (x - px).hypot(y - py) > APP_DRAG => {
+                let (key, place, slot) = (key.clone(), *place, *slot);
+                self.hide_tip();
+                self.feel(n, slot, place, None);
+                self.grab = Grab::StartApp(key);
+                self.drag_start_app(n, x, y);
+            }
             Grab::Press { slot, place, x: px, y: py, tray_drag: Some(key), button: Button::Left, .. } if (x - px).hypot(y - py) > APP_DRAG => {
                 let (key, place, py) = (key.clone(), *place, *py);
                 let slot = *slot;
@@ -177,6 +187,7 @@ impl App {
                 self.place_caret(n, slot, f, x, true);
             }
             Grab::App(..) => self.drag_app(n, x),
+            Grab::StartApp(..) => self.drag_start_app(n, x, y),
             Grab::Tray(..) => {}
             Grab::Island(i) => {
                 let i = *i;
@@ -289,8 +300,8 @@ impl App {
             let over_it = matches!(hit, Some((_, s, _)) if s == Slot::Pop || matches!(s, Slot::Bar(i) if self.shown.panel.as_ref().is_some_and(|p| crate::overlay::grows_from(&p.what) == Some(i))));
             match (&windows, self.panel()) {
                 (Some(a), Some(What::Windows(b))) if a == b => self.cancel(Tick::Unhover),
-                // From one app to the next without waiting.
-                (Some(_), Some(What::Windows(_))) => {
+                // From one app to the next (or over an app while another soft panel is open) without waiting.
+                (Some(_), _) => {
                     self.cancel(Tick::Unhover);
                     self.after(Tick::Tip, 60);
                 }
@@ -395,7 +406,7 @@ impl App {
                     self.squeeze(n, slot, true);
                 }
                 self.feel(n, slot, place, Some((x, y)));
-                Grab::Press { win: h, slot, place, label: spot.label.clone(), button, x, y, drag: spot.drag.clone(), take: spot.take, tray_drag: spot.tray_drag.clone() }
+                Grab::Press { win: h, slot, place, label: spot.label.clone(), button, x, y, drag: spot.drag.clone(), take: spot.take, tray_drag: spot.tray_drag.clone(), start_drag: spot.start_drag.clone() }
             }
         };
     }
@@ -479,6 +490,7 @@ impl App {
             }
             Grab::Slide(s, ..) => self.slide_end(&s),
             Grab::App(id, _) => self.drop_app(n, &id),
+            Grab::StartApp(_) => {}
             Grab::Tray(key, start_y) => {
                 // Dragging out toward the bar pins it onto the Status island.
                 let dropped_on_bar = matches!(self.screens[n].hit(&self.st, x, y), Some((Slot::Bar(_), _)));
@@ -524,7 +536,7 @@ impl App {
                 self.shown.cargo = None;
                 self.dirty |= topic::VIEW;
             }
-            Grab::Text(..) | Grab::Tray(..) => {}
+            Grab::Text(..) | Grab::Tray(..) | Grab::StartApp(..) => {}
         }
     }
 
@@ -572,6 +584,28 @@ impl App {
         }
     }
 
+    fn drag_start_app(&mut self, n: usize, x: f32, y: f32) {
+        let Grab::StartApp(id) = &self.grab else { return };
+        let id = id.clone();
+        let Some(s) = self.screens[n].surface(Slot::Pop) else { return };
+        let mut tiles: Vec<(String, f32, f32)> = vec![];
+        for p in s.page.order() {
+            if let (Some(sp), Some(r)) = (s.page.spot(p), s.page.place(p)) {
+                if let Some(k) = &sp.start_drag {
+                    tiles.push((k.clone(), r.cx() + s.rect.x, r.cy() + s.rect.y));
+                }
+            }
+        }
+        let Some(from) = tiles.iter().position(|t| t.0 == id) else { return };
+        let Some((to, _)) = tiles.iter().enumerate().min_by(|a, b| (a.1 .1 - x).hypot(a.1 .2 - y).total_cmp(&(b.1 .1 - x).hypot(b.1 .2 - y))) else { return };
+        if to != from {
+            let mut pins = crate::views::start::pinned(&self.st);
+            if let (Some(a), Some(b)) = (pins.iter().position(|p| p == &id), pins.iter().position(|p| p == &tiles[to].0)) {
+                move_item(&mut pins, a, b);
+                self.set(|c| c.bar.start_pins = Some(pins));
+            }
+        }
+    }
     fn drag_app(&mut self, n: usize, x: f32) {
         let Grab::App(id, _) = &self.grab else { return };
         let id = id.clone();

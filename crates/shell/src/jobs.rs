@@ -47,6 +47,7 @@ pub enum Msg {
     /// What is pinned to the Windows taskbar.
     Pins(Vec<smooth_core::tasks::Shortcut>),
     Name(String, String),
+    JumpList(String, Vec<(String, String)>),
     Recent(Vec<(String, String)>),
     Files(String, Vec<os::files::Hit>),
     Weather(Option<Weather>),
@@ -126,6 +127,15 @@ pub struct Copied {
     pub picture: Option<Picture>,
     /// A small version of a screenshot, to show at once.
     pub small: Option<Pixels>,
+}
+
+/// Load an app's Jump List recent files away from the UI thread.
+pub fn jump_list(link: &Link, id: String, aumid: String, exe: String) {
+    let link = link.clone();
+    thread("jumplist", move || {
+        let items = os::apps::jump_list(&aumid, &exe, 6);
+        link.send(Msg::JumpList(id, items));
+    });
 }
 
 /// Reads what was copied, when told that something was. Programs may take their time to hand it over,

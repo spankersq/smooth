@@ -136,6 +136,7 @@ pub struct Overlay {
     lens: Lens,
     thumbs: Thumbs,
     thumbs_at: Option<Instant>,
+    thumbs_wanted: Vec<(isize, Rect)>,
     strip: Option<Strip>,
     pub bar: Vec<(Island, Surface)>,
     /// What takes each of them over the edge and back.
@@ -202,6 +203,7 @@ impl Overlay {
             lens: Lens::new(gfx)?,
             thumbs: Thumbs::new(show),
             thumbs_at: None,
+            thumbs_wanted: vec![],
             strip: None,
             bar: vec![],
             carriers: vec![],
@@ -498,7 +500,10 @@ impl Overlay {
         if list.is_empty() {
             self.thumbs.clear();
             self.thumbs_at = None;
-        } else {
+            self.thumbs_wanted.clear();
+        } else if list != self.thumbs_wanted {
+            // Only schedule when the desired set/rects change, so unrelated repaints don't starve thumbnails.
+            self.thumbs_wanted = list;
             self.thumbs_at = Some(Instant::now() + if self.sheet.is_some() { motion.content_out() / 2 } else { motion.popover() });
         }
     }

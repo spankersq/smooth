@@ -42,7 +42,10 @@ pub fn size(st: &State, ctx: Ctx, w: &What) -> (f32, f32) {
 }
 
 fn windows<'s>(st: &'s State, id: &str) -> Vec<&'s Win> {
-    st.wins.iter().filter(|w| st.owner.get(&w.hwnd).is_some_and(|o| o == id)).collect()
+    let mut v: Vec<&'s Win> = st.wins.iter().filter(|w| st.owner.get(&w.hwnd).is_some_and(|o| o == id)).collect();
+    // Stable open order: existing windows stay put, newly opened/reopened ones join at the end.
+    v.sort_by_key(|w| st.win_order.iter().position(|h| *h == w.hwnd).unwrap_or(usize::MAX));
+    v
 }
 fn title(ui: &mut Ui, a: &mut Rect, s: &str, right: &str) {
     let mut h = a.cut_top(24.0);

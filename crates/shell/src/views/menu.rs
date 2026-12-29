@@ -36,6 +36,12 @@ fn items(st: &State, m: &Menu) -> Vec<Option<Item>> {
             let open = t.is_some_and(|t| !t.windows.is_empty());
             let game = id.starts_with("steam:");
             let mut v = vec![];
+            if let Some(recent) = st.jump_lists.get(id).filter(|r| !r.is_empty()) {
+                for (label, path) in recent.iter().take(6) {
+                    v.push(i(g::FILE, label, Act::Url(path.clone())));
+                }
+                v.push(None);
+            }
             if open && !game {
                 v.push(i(g::ADD, tr("New window"), Act::NewWindow(id.clone())));
             } else if !open {
@@ -108,6 +114,15 @@ fn items(st: &State, m: &Menu) -> Vec<Option<Item>> {
             i(g::RESTART, tr("Restart"), Act::Session(Session::Restart)),
             i(g::POWER, tr("Shut down"), Act::Session(Session::ShutDown)),
         ],
+        Menu::Langs => st
+            .langs
+            .iter()
+            .map(|l| {
+                let gl = if l.hkl == st.lang { g::CHECK } else { g::GLOBE };
+                let label = if l.name.is_empty() { l.code.clone() } else { format!("{}  {}", l.code, l.name) };
+                i(gl, &label, Act::Lang(l.hkl))
+            })
+            .collect(),
         Menu::Tray(pid, key) => {
             let mut v = vec![];
             if let Some(k) = key {

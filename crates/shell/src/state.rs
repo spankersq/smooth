@@ -65,6 +65,7 @@ pub enum Menu {
     File(String),
     Bar,
     Power,
+    Langs,
     Stash(u64),
     /// A program that may have nothing but its icon in the notification area.
     Tray(u32, Option<String>),
@@ -203,6 +204,7 @@ pub enum Act {
     Tray(usize),
     TrayMenu(usize),
     TrayPin(String),
+    Lang(isize),
     Wallpaper(String),
     ScreenDay(i64),
     Url(String),
@@ -342,6 +344,8 @@ pub struct State {
 
     pub apps: Vec<os::apps::App>,
     pub wins: Vec<os::wins::Win>,
+    /// Live windows in stable open order (new/reopened windows go to the end).
+    pub win_order: Vec<isize>,
     /// Window → app id.
     pub owner: HashMap<isize, String>,
     pub names: HashMap<String, String>,
@@ -382,6 +386,11 @@ pub struct State {
     pub tray: Vec<os::tray::Icon>,
     /// Stable keys parallel to `tray`, used to persist pinned tray icons across restarts.
     pub tray_keys: Vec<String>,
+    /// Loaded Windows keyboard layouts and active layout handle.
+    pub langs: Vec<os::langs::Layout>,
+    pub lang: isize,
+    /// Cached per-app Jump List recent files (`app_id -> [(label, path)]`).
+    pub jump_lists: HashMap<String, Vec<(String, String)>>,
 
     pub weather: Option<Weather>,
     pub towns: Vec<Town>,
@@ -432,6 +441,7 @@ impl State {
             user: String::new(),
             apps: vec![],
             wins: vec![],
+            win_order: vec![],
             owner: Default::default(),
             names: Default::default(),
             active: 0,
@@ -465,6 +475,9 @@ impl State {
             volume_until: None,
             tray: vec![],
             tray_keys: vec![],
+            langs: vec![],
+            lang: 0,
+            jump_lists: Default::default(),
             weather: None,
             towns: vec![],
             events: vec![],
@@ -620,6 +633,26 @@ impl State {
     }
     pub fn tray_pinned(&self, i: usize) -> bool {
         self.tray_key(i).is_some_and(|k| self.cfg.bar.pinned_tray.iter().any(|p| p == k))
+    }
+    /// Unread Windows toast notifications belonging to this app (handles Discord/Squirrel AUMIDs too).
+    pub fn note_count(&self, app_id: &str) -> usize {
+        let name = self.app_name(app_id).to_lowercase();
+        let target_exe = self.app(app_id).map(|a| a.target.to_lowercase()).unwrap_or_default();
+        self.notes
+            .iter()
+            .filter(|n| {
+                if self.sender(n) == app_id {
+                    return true;
+                }
+                if name.len() >= 4 && n.app.eq_ignore_ascii_case(&name) {
+                    return true;
+                }
+                if name.len() >= 4 && n.aumid.to_lowercase().contains(&name) {
+                    return true;
+                }
+                !target_exe.is_empty() && n.aumid.eq_ignore_ascii_case(&target_exe)
+            })
+            .count()
     }
 }
 

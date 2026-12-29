@@ -55,7 +55,7 @@ impl App {
             }
             Act::Close => self.close(true),
 
-            Act::App(id) => self.app(&id),
+            Act::App(id) => self.app(&id, at),
             Act::Windows(id) => self.open(What::Windows(id), Some(at.monitor), Some(at.from)),
             Act::Launch(id) => self.launch(id, false),
             Act::Admin(id) => self.launch(id, true),
@@ -63,9 +63,12 @@ impl App {
             Act::Pin(id) => {
                 let mut v = self.st.pins().to_vec();
                 if !v.contains(&id) {
-                    v.push(id);
+                    v.push(id.clone());
                 }
-                self.set(|c| c.bar.pins = Some(v));
+                self.set(|c| {
+                    c.bar.hidden_apps.retain(|h| h != &id);
+                    c.bar.pins = Some(v);
+                });
             }
             Act::Unpin(id) => {
                 let mut v = self.st.pins().to_vec();
@@ -326,6 +329,12 @@ impl App {
                     c.bar.pinned_tray.push(key);
                 }
             }),
+            Act::Lang(hkl) => {
+                let target = self.before();
+                smooth_platform::langs::switch(target, hkl);
+                self.st.lang = hkl;
+                self.dirty |= topic::CLOCK | topic::VIEW;
+            }
 
             Act::Wallpaper(p) => util::thread("set wallpaper", move || {
                 wallpaper::set(&p);
@@ -409,25 +418,27 @@ impl App {
     fn windows_of(&self, id: &str) -> Vec<isize> {
         self.st.tasks.iter().find(|t| t.id == id).map(|t| t.windows.clone()).unwrap_or_default()
     }
-    /// A click on an app: start it, bring it forward, put it away, or go to its next window.
-    fn app(&mut self, id: &str) {
+    /// A click on an app: start it, bring it forward, put it away, or show previews when it has multiple windows.
+    fn app(&mut self, id: &str, at: At) {
         let w = self.windows_of(id);
         let front = w.iter().position(|h| *h == self.st.active);
         let away = front.is_some_and(|i| self.st.wins.iter().any(|x| x.hwnd == w[i] && x.minimized));
         let Some(first) = w.first().copied() else {
             return self.launch(id.to_string(), false);
         };
+        if w.len() > 1 {
+            if self.panel() == Some(&What::Windows(id.to_string())) && !self.soft {
+                self.close(true);
+            } else {
+                self.open(What::Windows(id.to_string()), Some(at.monitor), Some(at.from));
+            }
+            return;
+        }
         match front.filter(|_| !away) {
-            Some(i) if w.len() == 1 => {
+            Some(i) => {
                 self.close(false);
                 self.poke(id, Poke::Dip);
                 wins::minimize(w[i]);
-            }
-            Some(_) => {
-                self.close(false);
-                self.poke(id, Poke::Hop(STEP));
-                // The one at the very back comes next, so clicking again goes through all of them.
-                wins::activate(*w.last().unwrap());
             }
             None => {
                 self.close(false);

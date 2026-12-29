@@ -219,6 +219,8 @@ pub struct App {
     memory: Memory,
     /// The pins the order of the apps was made for.
     pins_were: Vec<String>,
+    /// Previous snapshot of Windows' Taskband pins, to detect newly pinned apps.
+    last_taskbar_pins: Vec<String>,
     quit: bool,
 }
 
@@ -243,6 +245,8 @@ impl App {
         st.stash = store::load(&file("stash.json"));
         st.screen = store::load(&file("screen.json"));
         st.battery = power::battery();
+        st.langs = os::langs::list();
+        st.lang = os::langs::current(0);
         st.claude_ready = crate::install::claude_ready();
         st.autostart = crate::install::autostart();
         let to = Services {
@@ -309,6 +313,7 @@ impl App {
             apps_again: vec![],
             memory: store::load(&crate::update::memory_file()),
             pins_were: vec![],
+            last_taskbar_pins: vec![],
             quit: false,
         };
         a.tidy();
@@ -702,6 +707,13 @@ impl App {
                     self.restyle();
                     self.wallpaper();
                 }
+                let langs = os::langs::list();
+                let lang = os::langs::current(0);
+                if langs != self.st.langs || lang != self.st.lang {
+                    self.st.langs = langs;
+                    self.st.lang = lang;
+                    self.dirty |= topic::CLOCK;
+                }
                 self.after(Tick::Display, 400);
             }
             Ev::Display => self.after(Tick::Display, 400),
@@ -835,6 +847,11 @@ impl App {
             self.st.attention.remove(&h);
             self.dirty |= topic::APPS;
         }
+        let lang = os::langs::current(h);
+        if lang != 0 && lang != self.st.lang {
+            self.st.lang = lang;
+            self.dirty |= topic::CLOCK;
+        }
         self.used.0 = self.st.owner.get(&h).cloned().unwrap_or_default();
     }
 
@@ -966,14 +983,38 @@ impl App {
                 self.say(&tr("{} is uninstalled").replace("{}", &name), "");
             }
             Msg::Pins(v) => {
+                let prev = std::mem::take(&mut self.last_taskbar_pins);
                 st.taskbar_pins = v.iter().map(|p| p.id.clone()).collect();
                 st.shortcuts = v;
                 self.mend_pins();
+                let now_tb = self.st.taskbar_pins.clone();
+                if !prev.is_empty() {
+                    let added: Vec<String> = now_tb.iter().filter(|id| !prev.contains(id)).cloned().collect();
+                    if !added.is_empty() {
+                        if let Some(mut bar_pins) = self.st.cfg.bar.pins.clone() {
+                            let mut changed = false;
+                            for id in added {
+                                if !bar_pins.contains(&id) {
+                                    bar_pins.push(id);
+                                    changed = true;
+                                }
+                            }
+                            if changed {
+                                self.set(|c| c.bar.pins = Some(bar_pins));
+                            }
+                        }
+                    }
+                }
+                self.last_taskbar_pins = now_tb;
                 self.windows();
             }
             Msg::Name(exe, name) => {
                 st.names.insert(exe, name);
                 self.dirty |= topic::APPS | topic::STATS;
+            }
+            Msg::JumpList(id, items) => {
+                st.jump_lists.insert(id, items);
+                self.dirty |= topic::VIEW;
             }
             Msg::Recent(v) => {
                 st.recent = v;
@@ -1283,6 +1324,13 @@ impl App {
         }
         if tasks != st.tasks || list != st.wins {
             self.dirty |= topic::APPS;
+        }
+        // Keep a stable open order: live windows stay in place, new/reopened ones join at the end.
+        st.win_order.retain(|h| owner.contains_key(h));
+        for w in list.iter().rev() {
+            if !st.win_order.contains(&w.hwnd) {
+                st.win_order.push(w.hwnd);
+            }
         }
         st.attention.retain(|h| owner.contains_key(h));
         (st.wins, st.owner, st.tasks) = (list, owner, tasks);
@@ -1598,6 +1646,11 @@ impl App {
         }
     }
     pub fn open_menu(&mut self, what: What, monitor: isize, x: f32, y: f32) {
+        if let What::Menu(Menu::App(ref id)) = what {
+            let aumid = if id.contains(":\\") { String::new() } else { id.clone() };
+            let exe = self.st.app(id).map(|a| a.target.clone()).filter(|t| !t.is_empty()).unwrap_or_else(|| if id.contains(":\\") { id.clone() } else { String::new() });
+            jobs::jump_list(&self.link, id.clone(), aumid, exe);
+        }
         self.shown.tip = None;
         self.cancel(Tick::Tip);
         self.focus = None;
