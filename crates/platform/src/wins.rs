@@ -7,7 +7,7 @@ use smooth_core::layout::{follow_room, land, Sides};
 use smooth_core::tasks::Aside;
 use smooth_core::{rect, Rect};
 use std::cell::{Cell, OnceCell, RefCell};
-use std::collections::{HashMap, HashSet};
+use std::collections::{BTreeSet, HashMap, HashSet};
 use std::sync::atomic::{AtomicBool, Ordering::Relaxed};
 use std::sync::Mutex;
 use std::time::{Duration, Instant};
@@ -883,6 +883,50 @@ pub fn let_banner() -> bool {
     true
 }
 
+/// Windows that went away and were not on top of the others, and those of them that have just come back.
+static LOW: Mutex<(BTreeSet<isize>, Vec<isize>)> = Mutex::new((BTreeSet::new(), vec![]));
+
+fn on_top(h: HWND) -> bool {
+    WINDOW_EX_STYLE(unsafe { GetWindowLongW(h, GWL_EXSTYLE) } as u32).contains(WS_EX_TOPMOST)
+}
+/// A window is being minimized.
+fn went(h: HWND) {
+    let mut low = LOW.lock().unwrap();
+    low.0.retain(|h| exists(*h));
+    if on_top(h) {
+        low.0.remove(&id(h));
+    } else {
+        low.0.insert(id(h));
+    }
+}
+/// It has come back. After "Show desktop" and Win+D Explorer puts the foremost window right behind the one that is above it. That is
+/// ours, and what is put behind a window that always stays on top always does so from then on, too.
+fn came_back(h: HWND) {
+    let mut low = LOW.lock().unwrap();
+    if !low.0.remove(&id(h)) {
+        return;
+    }
+    low.1.push(id(h));
+    if low.1.len() > 1 {
+        // Somebody looks after them already.
+        return;
+    }
+    drop(low);
+    crate::util::thread("low", || {
+        // Explorer may still be busy with them.
+        for wait in [150, 350, 700] {
+            std::thread::sleep(Duration::from_millis(wait));
+            LOW.lock().unwrap().1.iter().for_each(|h| lower(hwnd(*h)));
+        }
+        LOW.lock().unwrap().1.clear();
+    });
+}
+fn lower(h: HWND) {
+    if on_top(h) {
+        let _ = unsafe { SetWindowPos(h, Some(HWND_NOTOPMOST), 0, 0, 0, 0, SWP_NOMOVE | SWP_NOSIZE | SWP_NOACTIVATE | SWP_NOOWNERZORDER | SWP_ASYNCWINDOWPOS) };
+    }
+}
+
 /// Report `Change::Moved` as well.
 pub static FOLLOW: AtomicBool = AtomicBool::new(false);
 /// While a window is dragged it moves with every step of the mouse; this often is enough.
@@ -934,6 +978,14 @@ pub fn watch(post: Post<Change>) {
                 // Here already: the interface may be busy with the same change of windows.
                 crate::taskbar::cover();
                 Change::Taskbar
+            }
+            EVENT_SYSTEM_MINIMIZESTART => {
+                went(h);
+                Change::List
+            }
+            EVENT_SYSTEM_MINIMIZEEND => {
+                came_back(h);
+                Change::List
             }
             _ => Change::List,
         };
@@ -1140,6 +1192,25 @@ mod tests {
         assert!(!lies_over(low, bar), "not above it by itself");
         for h in [bar, shot, low] {
             let _ = unsafe { DestroyWindow(hwnd(h)) };
+        }
+    }
+    #[test]
+    fn what_comes_back_does_not_stay_on_top() {
+        let make = |ex| unsafe { CreateWindowExW(ex, w!("STATIC"), None, WS_POPUP, 0, 0, 10, 10, None, None, None, None) }.unwrap();
+        let (bar, low, own) = (make(WS_EX_TOPMOST), make(WS_EX_TOOLWINDOW), make(WS_EX_TOPMOST));
+        [low, own].into_iter().for_each(went);
+        unsafe { SetWindowPos(low, Some(bar), 0, 0, 0, 0, SWP_NOMOVE | SWP_NOSIZE | SWP_NOACTIVATE) }.unwrap();
+        assert!(on_top(low), "that is what Windows makes of it");
+        [low, own].into_iter().for_each(came_back);
+        let until = Instant::now() + Duration::from_secs(5);
+        while on_top(low) && Instant::now() < until {
+            // It is ours, so it hears of the change here.
+            unsafe { _ = PeekMessageW(&mut MSG::default(), None, 0, 0, PM_REMOVE) };
+            std::thread::sleep(Duration::from_millis(10));
+        }
+        assert!(!on_top(low) && on_top(own), "who wanted to be on top stays there");
+        for h in [bar, low, own] {
+            let _ = unsafe { DestroyWindow(h) };
         }
     }
     #[test]
