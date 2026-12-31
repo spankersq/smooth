@@ -61,6 +61,9 @@ pub enum Grab {
     Tray,
     /// A to-do being moved up and down its list, and how far below its upper edge it is held. `State::todo_drag` knows more.
     Todo(Slot, f32),
+    /// The picture of a window being moved among those of its app: how far from its corner it is held, and their order before.
+    /// Outside of the panel it becomes `Window`. `State::shot_drag` knows more.
+    Shot((f32, f32), Vec<isize>),
     /// Pressed on an island where it has no button.
     Rim(Island, f32, f32),
     /// An island being moved, and how far from its middle it is held.
@@ -269,15 +272,19 @@ impl App {
                     (Slot::Pop, None) if far > WINDOW_DRAG && matches!(self.panel(), Some(What::Windows(_))) => {
                         let (place, px, py) = (*place, *px, *py);
                         let Some((Act::Window(win), r)) = self.screens[n].spot(Slot::Pop, place).map(|(s, r)| (s.act.clone(), r)) else { return };
-                        let home = self.screens[n].nest().unwrap_or_default();
+                        let grip = (px - r.x, py - r.y);
                         self.feel(n, Slot::Pop, place, None);
-                        self.close(false);
+                        let row = self.shots(n);
+                        if row.len() < 2 {
+                            return self.take_window(n, win, grip);
+                        }
+                        self.hide_tip();
                         self.point(n, None);
-                        // An earlier press does not count.
-                        util::pressed(VK_ESCAPE);
-                        self.grab = Grab::Window;
-                        self.shown.cargo = Some(Cargo { win, at: self.last, grip: (px - r.x, py - r.y), home, to: None });
-                        self.haul();
+                        // It has not gone anywhere.
+                        self.cancel(Tick::Unhover);
+                        self.grab = Grab::Shot(grip, row);
+                        self.st.shot_drag = Some((win, (0.0, 0.0)));
+                        self.drag_shot(n, x, y);
                     }
                     _ => {}
                 }
@@ -305,6 +312,7 @@ impl App {
             Grab::Window | Grab::Beside => {}
             Grab::Tray => self.drag_tray(),
             Grab::Todo(..) => self.drag_todo(n, y),
+            Grab::Shot(..) => self.drag_shot(n, x, y),
             Grab::Sheet(from, was) => {
                 let by = (was.0 + x - from.0, was.1 + y - from.1);
                 self.st.settings_at = self.screens[n].move_settings(&self.st, self.motion, by);
@@ -382,6 +390,65 @@ impl App {
                 if s.haul(&self.st, self.motion, Some(&c), 0).is_err() {
                     self.dirty |= topic::VIEW;
                 }
+            }
+        }
+    }
+    /// The window whose picture is held at `grip` hangs on the pointer from now on.
+    fn take_window(&mut self, n: usize, win: isize, grip: (f32, f32)) {
+        let home = self.screens[n].nest().unwrap_or_default();
+        self.close(false);
+        self.point(n, None);
+        // An earlier press does not count.
+        util::pressed(VK_ESCAPE);
+        self.grab = Grab::Window;
+        self.shown.cargo = Some(Cargo { win, at: self.last, grip, home, to: None });
+        self.haul();
+    }
+    /// The windows in the open panel, in the order of their pictures.
+    fn shots(&self, n: usize) -> Vec<isize> {
+        match self.panel() {
+            Some(What::Windows(id)) => crate::views::widgets::windows(&self.st, id, self.screens[n].ctx.monitor).iter().map(|w| w.hwnd).collect(),
+            _ => vec![],
+        }
+    }
+    fn put_shots(&mut self, row: &[isize]) {
+        smooth_core::tasks::rearrange(&mut self.places, row, crate::app::lives);
+        self.st.opened = crate::app::in_order(&self.places);
+        self.dirty |= topic::APPS;
+    }
+    /// The picture follows the pointer, and the others make room as soon as it is more than half over them.
+    fn drag_shot(&mut self, n: usize, x: f32, y: f32) {
+        let (Grab::Shot(grip, _), Some((win, _))) = (&self.grab, self.st.shot_drag) else { return };
+        let grip = *grip;
+        let mut row = self.shots(n);
+        let (Some(from), Some(r)) = (row.iter().position(|w| *w == win), self.screens[n].surface(Slot::Pop).map(|s| s.rect)) else {
+            // It has been closed.
+            win::capture(None);
+            return self.let_go();
+        };
+        let home = self.screens[n].nest().unwrap_or_default();
+        if !home.contains(self.last.0 as f32, self.last.1 as f32) {
+            self.let_go();
+            return self.take_window(n, win, grip);
+        }
+        let left = x - r.x - grip.0;
+        let left = if self.st.rtl { r.w - left - crate::views::widgets::PREVIEW.0 } else { left };
+        let (at, to) = crate::views::widgets::moved_to(&self.st, self.screens[n].ctx, (r.w, r.h), row.len(), (left, y - r.y - grip.1));
+        self.st.shot_drag = Some((win, at));
+        if from != to {
+            move_item(&mut row, from, to);
+            self.put_shots(&row);
+        }
+        self.dirty |= topic::APPS;
+    }
+    fn put_picture(&mut self, keep: Option<&[isize]>) {
+        self.st.shot_drag = None;
+        self.dirty |= topic::APPS;
+        match keep {
+            Some(was) => self.put_shots(was),
+            None => {
+                self.unsaved.places = true;
+                self.after(Tick::Save, 500);
             }
         }
     }
@@ -655,7 +722,7 @@ impl App {
     fn press(&mut self, h: isize, button: Button, sx: i32, sy: i32) {
         let Some(n) = self.index(h) else { return };
         self.dropping = false;
-        if matches!(self.grab, Grab::Window | Grab::Tray | Grab::Start { .. } | Grab::Todo(..)) {
+        if matches!(self.grab, Grab::Window | Grab::Tray | Grab::Start { .. } | Grab::Todo(..) | Grab::Shot(..)) {
             // Any other button means "never mind".
             win::capture(None);
             return self.let_go();
@@ -891,6 +958,7 @@ impl App {
             Grab::Window => self.drop_window(),
             Grab::Tray => self.drop_tray(false),
             Grab::Todo(..) => self.drop_todo(),
+            Grab::Shot(..) => self.put_picture(None),
             _ => {}
         }
         // What was pressed may have taken the bar off this screen.
@@ -932,6 +1000,7 @@ impl App {
             }
             Grab::Tray => self.drop_tray(true),
             Grab::Todo(..) => self.drop_todo(),
+            Grab::Shot(_, was) => self.put_picture(Some(&was)),
             Grab::Text(..) | Grab::Sheet(..) | Grab::Scroll(..) | Grab::Rim(..) | Grab::Beside => {}
         }
     }

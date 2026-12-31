@@ -111,6 +111,25 @@ impl Thumbs {
     pub fn shows(&self, list: &[(isize, Rect)]) -> bool {
         settled(self.healthy(), &self.wanted, list)
     }
+    /// Put the pictures somewhere else at once, the last one over the others, if exactly these are shown and as large as they are.
+    pub fn moved(&mut self, list: &[(isize, Rect)], radius: f32) -> bool {
+        let same = |l: &(isize, Rect), w: &(isize, Rect)| l.0 == w.0 && (l.1.w - w.1.w).abs() < 1.5 && (l.1.h - w.1.h).abs() < 1.5;
+        if list.len() < 2 || list.len() != self.wanted.len() || !self.healthy() || !list.iter().all(|l| self.wanted.iter().any(|w| same(l, w))) {
+            return false;
+        }
+        let last = self.wanted.last().map(|w| w.0);
+        if let (Some(t), Some(l)) = (&self.tree, list.last().filter(|l| Some(l.0) != last)) {
+            if let Some(v) = self.shown.iter().find(|p| p.source == l.0).and_then(|p| p.page.as_ref()) {
+                unsafe {
+                    let _ = t.host.RemoveVisual(v);
+                    // Below nobody.
+                    let _ = t.host.AddVisual(v, false, None);
+                }
+            }
+        }
+        self.show(list, radius);
+        true
+    }
     /// Drop the composition device so the next preview builds a fresh one after a display or DWM reset.
     pub fn recover(&mut self) {
         self.clear();

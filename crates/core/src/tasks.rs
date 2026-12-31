@@ -214,6 +214,78 @@ pub fn apart(tasks: Vec<Task>, opened: &[isize]) -> Vec<Task> {
     tasks.into_iter().flat_map(each).collect()
 }
 
+/// A window and its place among the others. The list of them outlives the program and the windows, so that each comes back
+/// to where it was.
+#[derive(Clone, Debug, Default, PartialEq, serde::Serialize, serde::Deserialize)]
+#[serde(default)]
+pub struct Berth {
+    pub window: isize,
+    pub pid: u32,
+    pub app: String,
+    pub title: String,
+    /// When it came, in seconds, as long as it may still turn out to be one that was here before.
+    #[serde(skip)]
+    pub came: Option<i64>,
+}
+/// A browser brings back its windows one by one, and each says only after a while what is in it.
+const COMING: i64 = 120;
+/// So many windows that are gone keep their place.
+const GONE: usize = 40;
+
+/// Bring the places up to date. `now` are the open windows, those that are further back first: new ones go to the end in that
+/// order, unless one that is gone had the same title. `lives`: whether that window is still there, although it may be out of sight.
+pub fn settle(places: &mut Vec<Berth>, now: Vec<Berth>, lives: impl Fn(&Berth) -> bool, time: i64) {
+    for w in now {
+        match places.iter_mut().find(|p| (p.window, p.pid) == (w.window, w.pid)) {
+            Some(p) => (p.app, p.title) = (w.app, w.title),
+            None => places.push(Berth { came: Some(time), ..w }),
+        }
+    }
+    let gone: Vec<bool> = places.iter().map(|p| !lives(p)).collect();
+    let mut leave = vec![false; places.len()];
+    for i in 0..places.len() {
+        if gone[i] || places[i].came.is_none() {
+            continue;
+        }
+        if places[i].came.is_some_and(|t| !(0..=COMING).contains(&(time - t))) {
+            places[i].came = None;
+            continue;
+        }
+        // Without anything in it a window is called like its program, and that says nothing.
+        let title = subject(&places[i].title);
+        let telling = [" - ", " \u{2013} ", " \u{2014} "].iter().any(|s| title.contains(s));
+        let was = (0..places.len()).find(|&o| gone[o] && !leave[o] && telling && places[o].app == places[i].app && subject(&places[o].title) == title);
+        if let Some(o) = was {
+            places[i].came = None;
+            places.swap(i, o);
+            leave[i] = true;
+        }
+    }
+    let mut spare = (0..places.len()).filter(|&i| gone[i] && !leave[i]).count().saturating_sub(GONE);
+    let mut i = 0;
+    places.retain(|_| {
+        i += 1;
+        let old = gone[i - 1] && !leave[i - 1] && spare > 0;
+        spare -= old as usize;
+        !old && !leave[i - 1]
+    });
+}
+/// A title without the number of messages before it.
+fn subject(title: &str) -> &str {
+    let count = title.strip_prefix('(').and_then(|t| t.split_once(") ")).filter(|(n, _)| n.chars().all(|c| c.is_ascii_digit() || c == '+'));
+    count.map_or(title, |c| c.1)
+}
+/// `row` is a new order for some of the windows: they share the places they had.
+pub fn rearrange(places: &mut [Berth], row: &[isize], lives: impl Fn(&Berth) -> bool) {
+    let at: Vec<usize> = (0..places.len()).filter(|&i| row.contains(&places[i].window) && lives(&places[i])).collect();
+    let mut moved: Vec<Berth> = at.iter().map(|&i| places[i].clone()).collect();
+    moved.sort_by_key(|p| row.iter().position(|w| *w == p.window));
+    for (i, p) in at.into_iter().zip(moved) {
+        // Whoever has put it there wants it there.
+        places[i] = Berth { came: None, ..p };
+    }
+}
+
 /// Pins first and in their order, then the rest as it was. For when the pins become known after the open windows.
 pub fn pins_first(order: &mut [String], pins: &[String]) {
     order.sort_by_key(|id| pins.iter().position(|p| p == id).unwrap_or(pins.len()));
@@ -440,6 +512,41 @@ pub fn pinned_as<'a>(app: &'a str, pins: &'a [String], shortcuts: &[Shortcut]) -
 mod tests {
     use super::*;
 
+    #[test]
+    fn windows_keep_their_places() {
+        let w = |window, pid, title: &str| Berth { window, pid, app: "fox".into(), title: title.into(), came: None };
+        let row = |p: &[Berth]| p.iter().map(|p| p.window).collect::<Vec<_>>();
+        let all = [w(1, 7, "Inbox - Fox"), w(2, 7, "Stream - Fox"), w(3, 7, "(2) Song - Fox")];
+        let mut p = vec![];
+        settle(&mut p, all.to_vec(), |_| true, 0);
+        assert_eq!(row(&p), [1, 2, 3]);
+        // The order they lie in says nothing any more, also not to the program when it is started again.
+        p = serde_json::from_str(&serde_json::to_string(&p).unwrap()).unwrap();
+        settle(&mut p, vec![all[2].clone(), all[0].clone(), all[1].clone()], |_| true, 5);
+        assert_eq!(row(&p), [1, 2, 3]);
+        // Out of sight for a while.
+        settle(&mut p, vec![all[0].clone()], |_| true, 5);
+        assert_eq!(row(&p), [1, 2, 3]);
+        rearrange(&mut p, &[3, 1], |_| true);
+        assert_eq!(row(&p), [3, 2, 1]);
+        // The browser starts again. Its windows come in any order, and one does not say at once what it is.
+        let new = |p: &Berth| p.pid == 8;
+        settle(&mut p, vec![w(11, 8, "Inbox - Fox"), w(13, 8, "Fox"), w(12, 8, "Stream - Fox")], new, 100);
+        assert_eq!(row(&p), [3, 12, 11, 13]);
+        settle(&mut p, vec![w(13, 8, "Song - Fox")], new, 110);
+        assert_eq!(row(&p), [13, 12, 11]);
+        // What is opened much later under an old title was not here before.
+        settle(&mut p, vec![w(14, 8, "Fox")], |p| new(p) && p.window != 12, 200);
+        settle(&mut p, vec![w(14, 8, "Stream - Fox")], |p| new(p) && p.window != 12, 900);
+        assert_eq!(row(&p), [13, 12, 11, 14]);
+        // Windows gives a number again.
+        settle(&mut p, vec![w(12, 9, "Notes - Pad")], |p| p.window != 12 || p.pid == 9, 901);
+        assert_eq!(p.iter().map(|p| (p.window, p.pid)).collect::<Vec<_>>(), [(13, 8), (12, 8), (11, 8), (14, 8), (12, 9)]);
+        // Not for ever.
+        settle(&mut p, vec![], |_| false, 902);
+        settle(&mut p, (100..160).map(|n| w(n, 1, "Fox")).collect(), |_| false, 903);
+        assert_eq!((p.len(), p[0].window), (GONE, 120));
+    }
     #[test]
     fn alt_tab_goes_back_to_a_window_that_is_out_of_sight() {
         let windows = [1, 2, 3];

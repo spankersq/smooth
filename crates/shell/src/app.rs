@@ -24,6 +24,7 @@ use smooth_core::lyrics::{self, Song};
 use smooth_core::release::{Memory, News, Version};
 use smooth_core::stash::StashKind;
 use smooth_core::store::{self, KeptTimer};
+use smooth_core::tasks::Berth;
 use smooth_core::tray_menu::{self, Foreground, MenuFocus};
 use smooth_core::usage::{self, Turn};
 use smooth_core::{rect, Rect};
@@ -173,6 +174,7 @@ const OWN: &str = "events.json";
 const STASH: &str = "stash.json";
 const SCREEN: &str = "screen.json";
 const HABITS: &str = "habits.json";
+const PLACES: &str = "windows.json";
 
 /// Where the agents of a program come from.
 #[derive(Default)]
@@ -195,6 +197,15 @@ pub struct Unsaved {
     pub stash: bool,
     pub screen: bool,
     pub habits: bool,
+    pub places: bool,
+}
+
+/// Whether that window is still there. Windows gives the numbers of those that are gone to others.
+pub fn lives(p: &Berth) -> bool {
+    wins::exists(p.window) && wins::pid(smooth_platform::util::hwnd(p.window)) == p.pid
+}
+pub fn in_order(places: &[Berth]) -> Vec<isize> {
+    places.iter().filter(|p| lives(p)).map(|p| p.window).collect()
 }
 
 /// Something is being started. Until its window comes, the keyboard stays where it was, and that may be
@@ -383,6 +394,8 @@ pub struct App {
     /// The windows by when they were used, the last one first. Also those that are in no list right now, because they
     /// are on another virtual desktop.
     pub recent: Vec<isize>,
+    /// The windows in the order their pictures have.
+    pub places: Vec<Berth>,
     // What was copied; see `clips`.
     pub pasting: Option<crate::clips::Pasting>,
     pub flight: Option<crate::clips::Flight>,
@@ -558,6 +571,7 @@ impl App {
             starting: vec![],
             switch_all: vec![],
             recent: vec![],
+            places: store::load_with(&file(PLACES), vault::unseal),
             pasting: None,
             flight: None,
             shots: Default::default(),
@@ -919,6 +933,8 @@ impl App {
                 }
                 self.power();
                 self.look_at_keyboard();
+                // The titles of those that lie behind have changed without a word, and they are found again by them.
+                self.windows();
                 self.screen_time();
                 self.expire_clips();
                 self.after(Tick::Minute, (60 - self.st.now.rem_euclid(60)) as u64 * 1000 + 20);
@@ -2473,29 +2489,34 @@ impl App {
         if tasks != st.tasks || list != st.wins {
             self.dirty |= topic::APPS;
         }
-        // Keep a stable open order: live windows stay in place, new/reopened ones join at the end.
-        st.win_order.retain(|h| owner.contains_key(h));
-        for w in list.iter().rev() {
-            if !st.win_order.contains(&w.hwnd) {
-                st.win_order.push(w.hwnd);
-            }
-        }
         if left_out != st.left_out {
             // The settings list them.
             st.left_out = left_out;
             self.dirty |= topic::VIEW;
         }
         st.attention.retain(|h| owner.contains_key(h));
-        st.opened.retain(|h| owner.contains_key(h));
         // Older windows are at the back.
-        let new: Vec<isize> = list.iter().rev().map(|w| w.hwnd).filter(|h| !st.opened.contains(h)).collect();
-        st.opened.extend(new);
+        let now = list.iter().rev().map(|w| Berth { window: w.hwnd, pid: w.pid, app: owner[&w.hwnd].clone(), title: w.title.clone(), came: None }).collect();
+        let was = self.places.clone();
+        smooth_core::tasks::settle(&mut self.places, now, lives, util::now());
+        if was != self.places {
+            self.unsaved.places = true;
+        }
+        let opened = in_order(&self.places);
+        if opened != st.opened {
+            st.opened = opened;
+            self.dirty |= topic::APPS;
+        }
         (st.wins, st.owner, st.tasks) = (list, owner, tasks);
         self.recent.retain(|h| wins::exists(*h));
         for h in self.switch_all.clone() {
             if !self.st.wins.iter().any(|w| w.hwnd == h) {
                 self.unlist(h);
             }
+        }
+        if self.unsaved.places {
+            // Titles change all the time.
+            self.after(Tick::Save, 30_000);
         }
         self.activated();
         // The last window of the app that is being looked at is gone, so there is nothing to look at.
@@ -3762,6 +3783,10 @@ impl App {
         if u.habits {
             ok &= to.save(file(HABITS), &st.habits).is_ok();
         }
+        if u.places {
+            // Titles tell what somebody reads.
+            ok &= serde_json::to_vec(&self.places).is_ok_and(|b| to.write(file(PLACES), b, vault::seal).is_ok());
+        }
         if !ok {
             // The disk may be full or busy; what is not written yet is not forgotten.
             self.unsaved = u;
@@ -3778,6 +3803,7 @@ impl App {
             Some(STASH) => u.stash = true,
             Some(SCREEN) => u.screen = true,
             Some(HABITS) => u.habits = true,
+            Some(PLACES) => u.places = true,
             _ => return,
         }
         self.after(Tick::Save, 30_000);

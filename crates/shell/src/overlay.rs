@@ -992,6 +992,12 @@ impl Overlay {
         let now = Instant::now();
         let there = self.pop.as_ref().map_or(Duration::ZERO, |s| s.glass.left(now));
         let delay = if self.sheet.is_some() { motion.content_out() / 2 } else { motion.popover().max(there) };
+        if there.is_zero() && self.sheet.is_none() && self.thumbs.moved(&list, 9.0 * self.scale) {
+            // The same ones in other places, and the glass lies still: one is being moved.
+            self.thumbs_at = None;
+            self.thumbs_for.clear();
+            return;
+        }
         match plan_thumbs(&list, self.thumbs.shows(&list), self.thumbs_at, &self.thumbs_for, now, delay) {
             ThumbPlan::Clear => {
                 self.thumbs.clear();

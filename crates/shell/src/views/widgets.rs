@@ -55,10 +55,10 @@ pub fn size(st: &State, ctx: Ctx, w: &What) -> (f32, f32) {
     }
 }
 
-/// The windows of an app in a stable open order: existing ones stay put, new ones join at the end.
-fn windows<'s>(st: &'s State, id: &str, monitor: isize) -> Vec<&'s Win> {
+/// The windows of an app in the order they have been put in: new ones join at the end.
+pub fn windows<'s>(st: &'s State, id: &str, monitor: isize) -> Vec<&'s Win> {
     let mut v = st.windows_on(id, monitor);
-    v.sort_by_key(|w| st.win_order.iter().position(|h| *h == w.hwnd).unwrap_or(usize::MAX));
+    v.sort_by_key(|w| st.opened.iter().position(|h| *h == w.hwnd).unwrap_or(usize::MAX));
     v
 }
 fn title(ui: &mut Ui, a: &mut Rect, s: &str, right: &str) {
@@ -702,18 +702,41 @@ fn app_windows(ui: &mut Ui, id: &str) {
     let area = ui.p.area();
     // Only for the cover on a window that is minimized. The controls are on the media tab.
     let player = preview_player(st, id);
-    let most = abreast(st, ui.ctx);
-    let rows = list.len().div_ceil(most).max(1);
-    let step = ((area.h - 20.0) / rows as f32).min(176.0);
-    for (n, w) in list.iter().enumerate() {
-        let r = rect(13.0 + (n % most) as f32 * 236.0, 13.0 + (n / most) as f32 * step, PREVIEW.0, step - 6.0);
+    // The one that is being moved comes last, so that it lies over the others.
+    let held = st.shot_drag.and_then(|d| Some((list.iter().position(|w| w.hwnd == d.0)?, d.1)));
+    let row = (0..list.len()).filter(|i| held.is_none_or(|h| h.0 != *i)).chain(held.map(|h| h.0));
+    for n in row {
+        let w = list[n];
+        let mut r = place_of(st, ui.ctx, area.h, list.len(), n);
         let on = w.hwnd == st.active;
+        if let Some((_, (x, y))) = held.filter(|h| h.0 == n) {
+            (r.x, r.y) = (x, y);
+            // Nothing of what is below shines through.
+            ui.p.fill(r, 15.0, ui.c.solid);
+            ui.plate(r, 15.0, ui.c.raised);
+        }
         if on {
             ui.chosen(r, 15.0, 0.18);
         }
         ui.spot(r, &w.title, 15.0, Act::Window(w.hwnd)).role = Role::Radio(on);
         preview(ui, w, r, true, player);
     }
+}
+/// Where the picture of window `i` of `n` is in a panel of that height.
+fn place_of(st: &State, ctx: Ctx, h: f32, n: usize, i: usize) -> Rect {
+    let most = abreast(st, ctx);
+    let step = ((h - 20.0) / n.div_ceil(most).max(1) as f32).min(176.0);
+    rect(13.0 + (i % most) as f32 * 236.0, 13.0 + (i / most) as f32 * step, PREVIEW.0, step - 6.0)
+}
+/// A picture is held with its corner there: where it is shown, without leaving the panel, and whose place it takes.
+pub fn moved_to(st: &State, ctx: Ctx, size: (f32, f32), n: usize, at: (f32, f32)) -> ((f32, f32), usize) {
+    let own = place_of(st, ctx, size.1, n, 0);
+    let at = (at.0.clamp(4.0, (size.0 - own.w - 4.0).max(4.0)), at.1.clamp(4.0, (size.1 - own.h - 4.0).max(4.0)));
+    let far = |i: &usize| {
+        let r = place_of(st, ctx, size.1, n, *i);
+        (r.x - at.0).hypot(r.y - at.1)
+    };
+    (at, (0..n).min_by(|a, b| far(a).total_cmp(&far(b))).unwrap_or(0))
 }
 /// The name of a window and what it looks like now. `closes`: with a button for that.
 fn preview(ui: &mut Ui, w: &Win, r: Rect, closes: bool, player: Option<&Player>) {
@@ -859,6 +882,24 @@ mod tests {
         }
         st.cfg.bar.edge = Edge::Bottom;
         assert_eq!(size(&st, Ctx { apps: 10, monitor: 1, w: 720.0, h: 1280.0 }, &what).0, 4.0 * 236.0 + 20.0);
+    }
+
+    #[test]
+    fn a_picture_takes_the_place_it_is_held_over() {
+        let mut st = example();
+        for hwnd in 2..7 {
+            st.owner.insert(hwnd, "Player".into());
+            st.wins.push(Win { hwnd, ..st.wins[0].clone() });
+        }
+        st.opened = vec![3, 1, 2, 6, 5, 4];
+        assert_eq!(windows(&st, "Player", 1).iter().map(|w| w.hwnd).collect::<Vec<_>>(), [3, 1, 2, 6, 5, 4]);
+        let ctx = Ctx { w: 1920.0, h: 1080.0, monitor: 1, apps: 1 };
+        let s = size(&st, ctx, &What::Windows("Player".into()));
+        let to = |x, y| moved_to(&st, ctx, s, 6, (x, y));
+        assert_eq!(to(13.0, 13.0), ((13.0, 13.0), 0));
+        assert_eq!((to(120.0, 20.0).1, to(140.0, 20.0).1), (0, 1), "as soon as it is more than half over it");
+        assert_eq!((to(250.0, 180.0).1, to(700.0, 180.0).1), (5, 3), "four in a row, and nothing below the last");
+        assert_eq!(to(-90.0, 900.0).0, (4.0, s.1 - 174.0));
     }
 
     fn example() -> State {

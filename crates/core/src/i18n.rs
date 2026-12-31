@@ -571,12 +571,12 @@ fn duration_units(s: String) -> String {
 }
 
 #[cfg(test)]
-mod tests {
+pub mod tests {
     use super::*;
     use std::collections::HashSet;
 
-    // The language is one for the whole program, so the tests that change it take turns.
-    fn alone() -> std::sync::MutexGuard<'static, ()> {
+    // The language is one for the whole program, so the tests that change it, and those that need the one it has, take turns.
+    pub fn alone() -> std::sync::MutexGuard<'static, ()> {
         static LOCK: std::sync::Mutex<()> = std::sync::Mutex::new(());
         LOCK.lock().unwrap_or_else(|e| e.into_inner())
     }

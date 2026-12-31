@@ -645,8 +645,6 @@ pub struct State {
     /// When each app was last in front, and when we started: older notifications are not unread.
     pub read_at: HashMap<String, i64>,
     pub since: i64,
-    /// Live windows in stable open order (new/reopened windows go to the end).
-    pub win_order: Vec<isize>,
     /// Those of them on other virtual desktops, if Windows is set to show them in Alt+Tab only and not on the bar.
     pub away: Vec<isize>,
     /// Window → app id.
@@ -763,6 +761,8 @@ pub struct State {
     pub todo_edit: Option<usize>,
     /// The one that is being moved, and where its upper edge is in the list.
     pub todo_drag: Option<(usize, f32)>,
+    /// The window whose picture is being moved among those of its app, and where its upper left corner is in the panel.
+    pub shot_drag: Option<(isize, (f32, f32))>,
     pub stash: Stash,
     pub screen: ScreenTime,
     pub habits: Habits,
@@ -894,7 +894,6 @@ impl State {
             wins: vec![],
             read_at: Default::default(),
             since: 0,
-            win_order: vec![],
             away: vec![],
             owner: Default::default(),
             left_out: vec![],
@@ -972,6 +971,7 @@ impl State {
             todos: vec![],
             todo_edit: None,
             todo_drag: None,
+            shot_drag: None,
             stash: Default::default(),
             screen: Default::default(),
             habits: Default::default(),
