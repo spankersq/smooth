@@ -4,7 +4,7 @@ use smooth_compose::Bitmap;
 use smooth_core::agents::{Agent, Maker, Phase};
 use smooth_core::calendars::{self, Day};
 use smooth_core::color::{Color, Contrast, Palette};
-use smooth_core::config::{Agents, Animations, AppsOn, AtRest, Border, Calendar, Config, Corner, DateShows, Hide, Island, Previews, Profile, Saving, Several, Tool, TrayDrop};
+use smooth_core::config::{Agents, Animations, AppsOn, AtRest, Border, Calendar, Config, Corner, DateShows, Hide, Island, Previews, Profile, Saving, Several, Tool, TrayDrop, Zone};
 use smooth_core::date::{countdown, minutes, Date};
 use smooth_core::edit::TextBox;
 use smooth_core::feeds::{Town, Weather};
@@ -1247,12 +1247,14 @@ impl State {
     }
     /// The islands of a screen, from left to right.
     pub fn islands_on(&self, monitor: isize) -> impl Iterator<Item = Island> + '_ {
-        let (key, with_clock) = (self.key(monitor), self.desk_by_clock());
+        let (key, with_clock) = (self.key(monitor), self.desk_by_clock(monitor));
         self.cfg.bar.islands().filter(move |i| self.cfg.bar.is_on(*i, key) && !(with_clock && *i == Island::ShowDesktop))
     }
-    /// Right behind the clock the way to the desktop is a line in the same island. In a corner of the screen it stands alone.
-    pub fn desk_by_clock(&self) -> bool {
-        [&self.cfg.bar.left, &self.cfg.bar.order].iter().any(|row| row.windows(2).any(|w| w == [Island::Status, Island::ShowDesktop]))
+    /// In the middle the way to the desktop is a line behind the time, wherever that is. Only at the ends of the bar, or on a screen
+    /// without the clock, it stands alone.
+    pub fn desk_by_clock(&self, monitor: isize) -> bool {
+        let (bar, key) = (&self.cfg.bar, self.key(monitor));
+        bar.zone(Island::ShowDesktop) == Some(Zone::Middle) && [Island::Status, Island::ShowDesktop].iter().all(|i| bar.is_on(*i, key))
     }
     /// The app buttons of one screen.
     pub fn tasks_on(&self, monitor: isize) -> Vec<Task> {

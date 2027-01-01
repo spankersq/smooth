@@ -453,17 +453,27 @@ mod tests {
         }
     }
     #[test]
-    fn next_to_the_clock_the_button_for_the_desktop_is_a_part_of_it() {
+    fn in_the_middle_the_button_for_the_desktop_is_a_line_by_the_clock() {
         let sh = shared();
         let (mut ctx, mut st) = screen(2560.0, 1440.0);
         let clock = |v: &[(Island, Rect)]| v.iter().find(|i| i.0 == Island::Status).unwrap().1.w;
         st.cfg.bar.order = vec![Island::Apps, Island::Status, Island::Pill];
         let before = islands(&st, &sh, &mut ctx, None);
-        st.cfg.bar.move_to(Island::ShowDesktop, Zone::Middle, Some(Island::Status));
-        let after = islands(&st, &sh, &mut ctx, None);
-        assert_eq!((after.len(), clock(&after)), (3, clock(&before) + bar::DESK_LINE - 4.0));
-        st.cfg.bar.move_to(Island::ShowDesktop, Zone::Middle, Some(Island::Pill));
-        assert_eq!(islands(&st, &sh, &mut ctx, None).len(), 4, "anywhere else it stands alone");
+        let joined = (3, clock(&before) + bar::DESK_LINE - 4.0);
+        // As the settings do it, and after something was dragged in between or the clock went to another place.
+        st.cfg.bar.put(Island::ShowDesktop, Some(Zone::Middle));
+        for (moved, to, after) in [(Island::Apps, Zone::Middle, Some(Island::Status)), (Island::Status, Zone::Left, None), (Island::Status, Zone::Right, None)] {
+            let now = islands(&st, &sh, &mut ctx, None);
+            assert_eq!((now.len(), clock(&now)), joined);
+            st.cfg.bar.move_to(moved, to, after);
+        }
+        let now = islands(&st, &sh, &mut ctx, None);
+        assert_eq!((now.len(), clock(&now)), joined);
+        for end in [Zone::Left, Zone::Right] {
+            st.cfg.bar.put(Island::ShowDesktop, Some(end));
+            let now = islands(&st, &sh, &mut ctx, None);
+            assert_eq!((now.len(), clock(&now)), (4, clock(&before)), "at the ends it stands alone");
+        }
     }
     #[test]
     fn the_button_for_the_desktop_goes_to_the_corner() {

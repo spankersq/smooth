@@ -129,7 +129,7 @@ whether each shows all open apps or only those with a window on that screen. Wit
 and *Islands* chooses one of them: whether it has a bar, when that hides, and which islands are left out there.
 
 Turn on *Settings → Islands → Show desktop* for a button in the corner that works like <kbd>Win</kbd>+<kbd>D</kbd>.
-Click it to show the desktop and click again to bring your windows back. Drag it along the bar to move it.
+Click it to show the desktop and click again to bring your windows back. In the middle it is a thin line next to the time.
 
 *Settings → Islands → Virtual desktops* shows them as dots or numbers. Click one to go there, or the one you are on for Task View. The wheel
 goes to the next, and a right click opens a menu to add or close one.

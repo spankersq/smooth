@@ -665,7 +665,7 @@ fn island(f: &mut Flow, st: &State, ctx: Ctx, i: Island) {
                 let side = if f.down { 7.0 } else { 9.0 };
                 f.gap(side);
                 // The line for the desktop belongs to the time, so it is close to it.
-                let tail = if st.desk_by_clock() && matches!(act, Act::Toggle(What::Calendar | What::Home)) { DESK_NEAR } else { side };
+                let tail = if st.desk_by_clock(ctx.monitor) && matches!(act, Act::Toggle(What::Calendar | What::Home)) { DESK_NEAR } else { side };
                 draw(f);
                 f.gap(tail);
                 let r = f.since(from, 4.0);
@@ -757,7 +757,7 @@ fn island(f: &mut Flow, st: &State, ctx: Ctx, i: Island) {
             // Behind the time, as on the taskbar of Windows.
             let end = |f: &mut Flow| {
                 let upright = f.down;
-                if st.desk_by_clock() {
+                if st.desk_by_clock(ctx.monitor) {
                     f.add(DESK_LINE, |ui, r| {
                         let line = if upright { rect(r.cx() - 8.0, r.y.round() + 3.0, 16.0, 1.0) } else { rect(r.x.round() + 3.0, r.cy() - 8.0, 1.0, 16.0) };
                         let s = ui.spot(r.inset(0.0, 4.0), super::settings::island_name(Island::ShowDesktop), 7.0, Act::ShowDesktop);
