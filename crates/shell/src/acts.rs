@@ -1191,15 +1191,8 @@ impl App {
         }
     }
 
-    /// To-dos ticked off before today have done their duty.
+    /// Events that are long over go. To-dos never do by themselves, not even those that are ticked off.
     pub fn tidy(&mut self) {
-        let today = self.st.today();
-        // The numbers of those that stay may change.
-        if self.st.todo_edit.is_some() {
-            self.set_field(None);
-        }
-        self.st.todo_drag = None;
-        self.st.todos.retain(|t| !(t.done && t.day < today));
         let old = self.st.now - 90 * 86400;
         self.st.own.retain(|e| e.start > old);
     }
